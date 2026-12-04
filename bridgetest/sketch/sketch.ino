@@ -2,10 +2,11 @@
  * Bras 5 axes + pince - interface servo du STM32
  *
  * Le Linux de la carte calcule les angles, le STM32 les applique. Le MCU
- * garde la main sur trois choses que le Linux ne peut pas franchir :
+ * garde la main sur quatre choses que le Linux ne peut pas franchir :
  *   - les butees materielles, en dur ci-dessous ;
  *   - la vitesse maximale, par rampe ;
- *   - la coupure si le Linux cesse de parler (watchdog).
+ *   - la coupure si le Linux cesse de parler (watchdog) ;
+ *   - l'alimentation des rails servo elle-meme (EN_CMD).
  *
  * Methodes exposees sur le Bridge :
  *   set_angles(base, epaule, coude, inclinaison, rotation)  -> bool
@@ -66,6 +67,32 @@ static const int BROCHE[NB_AXES] = { 3, 5, 6, 9, 10, 11 };
  * constante et l'equilibre tient.
  */
 static const int BROCHE_JUMEAU = 2;
+
+/* EN_CMD : activation commune des six rails servo, sur D4.
+ *
+ * Jusqu'ici les rails restaient alimentes en permanence et seul le signal
+ * disparaissait au relachement. Un servo sous tension sans signal est mou
+ * mais consomme, et surtout le bras restait sous puissance quand le Linux se
+ * taisait. La carte ajoute cette commande : un seul fil coupe les six rails.
+ *
+ * Au repos la carte s'en charge seule. R801, 10 kohm, tire la ligne a la
+ * masse : tant que le STM32 n'a pas configure sa broche - demarrage, reset,
+ * televersement - la ligne est en haute impedance et les rails restent
+ * coupes. On n'a donc rien a faire pour que l'etat sur soit l'etat par
+ * defaut, ce qui est le bon sens d'un tel signal.
+ *
+ * L'ORDRE compte, dans les deux sens :
+ *
+ *   a l'activation on attache d'abord les servos, puis on alimente. Les
+ *   impulsions existent donc des le premier instant ou le servo est
+ *   alimente, et il ne part pas rejoindre une position par defaut. Les
+ *   signaux traversent les isolateurs, dont le cote isole est alimente par
+ *   l'UNO Q et non par les rails : ils sont la avant la puissance.
+ *
+ *   a la coupure on coupe d'abord, puis on detache. L'inverse laisserait un
+ *   instant les servos alimentes sans consigne.
+ */
+static const int BROCHE_EN_CMD = 4;
 
 /* Sens du jumeau. VRAI = monte face au premier, donc commande inversee :
  * 1500 - delta quand l'autre recoit 1500 + delta.
@@ -147,11 +174,15 @@ static void attacher() {
                                     // vitesse datant d'avant le relachement
   }
   servo_jumeau.attach(BROCHE_JUMEAU, US_MIN[IDX_INCL], US_MAX[IDX_INCL]);
+  // les impulsions d'abord, la puissance ensuite - voir BROCHE_EN_CMD
+  digitalWrite(BROCHE_EN_CMD, HIGH);
   attache = true;
 }
 
 static void detacher() {
   if (!attache) return;
+  // la puissance d'abord, les impulsions ensuite - voir BROCHE_EN_CMD
+  digitalWrite(BROCHE_EN_CMD, LOW);
   for (int i = 0; i < NB_AXES; i++) servo[i].detach();
   servo_jumeau.detach();
   attache = false;
@@ -222,6 +253,11 @@ void setup() {
   Bridge.begin();
   Monitor.begin();
 
+  // avant toute chose : rails coupes, et explicitement, sans compter sur
+  // le seul tirage de R801
+  pinMode(BROCHE_EN_CMD, OUTPUT);
+  digitalWrite(BROCHE_EN_CMD, LOW);
+
   for (int i = 0; i < NB_AXES; i++) {
     cible[i] = REPOS[i];
     courant[i] = REPOS[i];
@@ -234,7 +270,8 @@ void setup() {
   Bridge.provide("relacher", relacher);
   Bridge.provide("ping", ping);
 
-  Monitor.println("sketch bras pret - servos detaches tant qu'aucun ordre n'arrive");
+  Monitor.println("sketch bras pret - rails coupes et servos detaches "
+                  "tant qu'aucun ordre n'arrive");
 }
 
 void loop() {
