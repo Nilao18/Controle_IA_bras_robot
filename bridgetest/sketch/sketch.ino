@@ -13,6 +13,7 @@
  *   set_pince(ouverture)                                    -> bool
  *   rearmer()                                               -> bool
  *   en_arret()                                              -> bool
+ *   prise()                                                 -> bool
  *   get_angle(index)                                        -> float
  *   relacher()                                              -> bool
  *   ping()                                                  -> String
@@ -140,6 +141,31 @@ static const unsigned long RELACHE_STABLE_MS = 100;
 static const unsigned long REPRISE_LENTE_MS = 1500;
 static const float REPRISE_FACTEUR = 0.25f;
 
+/* Capteur de prise, sur D8. Micro-interrupteur NORMALEMENT FERME lu a
+ * travers un optocoupleur, rappel de 10 kohm vers le 3,3 V :
+ *
+ *   D8 a 0 : contact ferme, aucun objet saisi ;
+ *   D8 a 1 : objet en contact, OU fil coupe - dans les deux cas la pince
+ *            arrete de serrer.
+ *
+ * La regle appliquee est litteralement celle-la : tant que le contact est
+ * la, la pince peut S'OUVRIR mais pas se fermer davantage. On ne figeait
+ * d'abord qu'un plancher releve a l'instant du contact, ce qui avait un
+ * defaut : un fil coupe des le demarrage aurait fige ce plancher sur la
+ * pose de repos, pince fermee, et la protection n'aurait rien protege du
+ * tout. En interdisant simplement de diminuer l'ouverture, le cas du fil
+ * coupe se traite de lui-meme - la pince ne se referme jamais.
+ *
+ * CONSEQUENCE A CONNAITRE : un capteur mort se traduit par une pince qui
+ * refuse de saisir. C'est le bon cote du repli, mais sur un outil de
+ * demonstration cela se verra comme une panne et non comme une securite.
+ *
+ * Le relachement est confirme sur quelques periodes : un micro-interrupteur
+ * qui vibre ne doit pas autoriser la pince a resserrer par intermittence.
+ */
+static const int BROCHE_PRISE = 8;
+static const int PRISE_RELACHE_PERIODES = 3;   // 60 ms a 50 Hz
+
 /* Sens du jumeau. VRAI = monte face au premier, donc commande inversee :
  * 1500 - delta quand l'autre recoit 1500 + delta.
  *
@@ -206,6 +232,8 @@ static bool attache = false;
 static bool arrete = false;
 static unsigned long depuis_relache = 0;   // 0 = bouton encore actif
 static unsigned long reprise = 0;          // 0 = pas de reprise en cours
+static bool en_prise = false;
+static int relache_vus = 0;                // periodes sans contact d'affilee
 static unsigned long dernier_ordre = 0;
 static unsigned long dernier_cycle = 0;
 
@@ -295,6 +323,8 @@ bool relacher() {
 
 bool en_arret() { return arrete; }
 
+bool prise() { return en_prise; }
+
 /* Sort de l'arret. Rend faux - et ne fait rien - si le bouton est encore
  * actif ou vient juste d'etre relache.
  */
@@ -326,6 +356,7 @@ void setup() {
   pinMode(BROCHE_EN_CMD, OUTPUT);
   digitalWrite(BROCHE_EN_CMD, LOW);
   pinMode(BROCHE_ARRET, INPUT);     // R804 tire la ligne, voir BROCHE_ARRET
+  pinMode(BROCHE_PRISE, INPUT);     // idem, voir BROCHE_PRISE
 
   for (int i = 0; i < NB_AXES; i++) {
     cible[i] = REPOS[i];
@@ -339,6 +370,7 @@ void setup() {
   Bridge.provide("relacher", relacher);
   Bridge.provide("rearmer", rearmer);
   Bridge.provide("en_arret", en_arret);
+  Bridge.provide("prise", prise);
   Bridge.provide("ping", ping);
 
   Monitor.println("sketch bras pret - rails coupes et servos detaches "
@@ -381,6 +413,20 @@ void loop() {
    * terme, l'axe arriverait a pleine vitesse et devrait s'arreter net - le
    * depassement et l'a-coup qu'on cherche justement a supprimer.
    */
+  /* Capteur de prise. Le contact est pris au vol, le relachement seulement
+   * apres quelques periodes sans contact - voir BROCHE_PRISE.
+   */
+  if (digitalRead(BROCHE_PRISE) == HIGH) {
+    relache_vus = 0;
+    if (!en_prise) {
+      en_prise = true;
+      Monitor.println("prise : contact - la pince ne se resserre plus");
+    }
+  } else if (en_prise && ++relache_vus >= PRISE_RELACHE_PERIODES) {
+    en_prise = false;
+    relache_vus = 0;
+  }
+
   float k = 1.0f;                               // bridage de reprise
   if (reprise != 0) {
     if (t - reprise > REPRISE_LENTE_MS) reprise = 0;
@@ -390,7 +436,14 @@ void loop() {
   for (int i = 0; i < NB_AXES; i++) {
     const float vmax = V_MAX[i] * T * k;        // deg par periode
     const float amax = A_MAX[i] * T * T * k;    // deg par periode au carre
-    const float e = cible[i] - courant[i];
+    /* Consigne effective. Sur la pince et en prise, on ne laisse pas
+     * l'ouverture diminuer : la pince s'ouvre si on le demande, elle ne
+     * serre pas davantage. `cible` n'est pas modifiee, pour qu'un
+     * relachement rende aussitot la consigne reelle.
+     */
+    float c = cible[i];
+    if (i == IDX_PINCE && en_prise && c < courant[i]) c = courant[i];
+    const float e = c - courant[i];
 
     float vise = e;                             // tout rattraper, si possible
     if (vise >  vmax) vise =  vmax;
