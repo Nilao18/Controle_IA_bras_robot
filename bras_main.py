@@ -1922,7 +1922,7 @@ class Ecran(threading.Thread):
                                               cv2.WINDOW_FULLSCREEN)
                         cv2.waitKey(1)      # laisse le gestionnaire agir
                     self.ouverte = True
-                    self.taille = self._taille_fenetre()
+                self.taille = self._taille_fenetre()
                 cv2.imshow(self.titre, self._composer(img, infos))
                 cv2.waitKey(1)                 # sans quoi rien ne se rafraichit
             except Exception as e:
@@ -1940,18 +1940,29 @@ class Ecran(threading.Thread):
             pass
 
     def _taille_fenetre(self):
-        """Taille reelle de la fenetre, une fois ouverte.
+        """Taille reelle de la fenetre, relue a CHAQUE image.
 
         Mesuree plutot que lue sur le framebuffer. Le premier jet composait
         a la definition de /dev/fb0, et c'etait faux des que la sortie est
-        tournee : l'ecran etait en portrait, le serveur X en 1080x1920, et
-        la toile de 1920x1080 s'y trouvait reduite et letterboxee. Demander
-        sa taille a la fenetre vaut pour toutes les rotations, sans avoir a
-        les connaitre.
+        tournee : l'ecran etant tourne, le serveur X annonce 1080x1920
+        tandis que fb0 annonce toujours 1920x1080.
+
+        Le deuxieme jet mesurait la fenetre, mais une seule fois, juste
+        apres avoir demande le plein ecran - c'est-a-dire avant que le
+        gestionnaire de fenetres ne l'ait applique. La toile se composait
+        alors a la taille initiale, minuscule, et s'affichait dans un coin
+        d'une fenetre geante. Un waitKey ne suffit pas : on ne sait pas
+        combien de temps le gestionnaire prendra.
+
+        On relit donc a chaque image. L'appel est negligeable devant le
+        reste, la toile suit le gestionnaire quoi qu'il fasse, et une
+        fenetre redimensionnee a la main est suivie aussi. Une mesure
+        aberrante - fenetre pas encore prete - est ignoree au profit de la
+        derniere bonne.
         """
         try:
-            x, y, w, h = self.main.cv2.getWindowImageRect(self.titre)
-            if w > 16 and h > 16:
+            _, _, w, h = self.main.cv2.getWindowImageRect(self.titre)
+            if w >= 320 and h >= 240:
                 return int(w), int(h)
         except Exception:
             pass
