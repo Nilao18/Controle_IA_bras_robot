@@ -16,16 +16,58 @@
  *
  * Les angles sont des angles servo en degres, 0 a 180. L'ordre est celui de
  * bras_params.json. La pince est aussi un angle servo : 0 = fermee.
+ *
+ * L'inclinaison du poignet porte DEUX servos, le premier s'etant revele trop
+ * faible. Ce n'est pas un degre de liberte de plus : c'est le meme joint, et
+ * le Linux continue donc d'envoyer cinq angles. Le second servo est derive
+ * ici, en miroir - voir ecrire_jumeau().
  */
 
 #include <Arduino_RouterBridge.h>
 #include <Servo.h>
 
-#define NB_AXES 6          // 5 axes + pince
+#define NB_AXES 6          // 5 axes + pince - DEGRES DE LIBERTE, pas servos
 #define IDX_PINCE 5
+#define IDX_INCL 3         // l'axe qui porte les deux servos
 
 // broches PWM de l'UNO Q : D3 D5 D6 D9 D10 D11
 static const int BROCHE[NB_AXES] = { 3, 5, 6, 9, 10, 11 };
+
+/* Septieme servo : le second de l'inclinaison, J502 sur la carte.
+ *
+ * Il est sur D2, et D2 n'est pas une broche PWM de l'UNO Q - les six sont
+ * celles ci-dessus. Aucune autre broche n'aurait fait mieux : la carte
+ * expose exactement six PWM materiels et le montage en miroir demande sept
+ * signaux distincts. Il n'existe donc pas de 7eme broche a viser, et c'est
+ * au firmware de produire cette impulsion sans canal materiel.
+ *
+ * Reste a savoir si `Servo` s'en charge seule. Selon l'implementation du
+ * coeur, elle bascule les broches depuis une interruption de timer - et
+ * alors n'importe quel GPIO convient - ou bien elle s'appuie sur un canal
+ * attache a la broche, et D2 ne sortira rien. Le banc bridgetest/test_d2
+ * tranche, en relisant l'impulsion par pulseIn. Si D2 ne sort rien, seule
+ * ecrire_jumeau() change : une impulsion de 500 a 2500 us toutes les 20 ms,
+ * dans une boucle qui tourne deja a 50 Hz.
+ */
+static const int BROCHE_JUMEAU = 2;
+
+/* Sens du jumeau. VRAI = monte face au premier, donc commande inversee :
+ * 1500 - delta quand l'autre recoit 1500 + delta.
+ *
+ * A VERIFIER AVANT LA PREMIERE MISE SOUS TENSION, servos desaccouples du
+ * bras. Deux servos qui se contredisent sur un axe commun poussent l'un
+ * contre l'autre a plein couple : c'est la facon classique de les griller
+ * tous les deux et d'arracher la denture.
+ */
+static const bool MIROIR_JUMEAU = true;
+
+/* Neutre propre a chaque servo, en microsecondes, a regler servo par servo.
+ * Deux servos sur un meme joint n'ont pas le meme zero mecanique ; sans ce
+ * reglage ils se tirent dessus en permanence, meme avec le bon sens.
+ * ordre : base, epaule, coude, inclinaison, rotation, pince
+ */
+static const int TRIM_US[NB_AXES] = { 0, 0, 0, 0, 0, 0 };
+static const int TRIM_US_JUMEAU = 0;
 
 // butees materielles. Le Linux ne peut pas les depasser, meme sur bogue.
 static const float BUTEE_MIN[NB_AXES] = { 0, 0, 0, 0, 0, 0 };
@@ -67,6 +109,7 @@ static const float V_MAX[NB_AXES]  = { 180, 120, 180, 250, 250, 300 };  // deg/s
 static const float A_MAX[NB_AXES]  = { 1200, 800, 1200, 1700, 1700, 2000 }; // deg/s2
 
 Servo servo[NB_AXES];
+Servo servo_jumeau;
 static volatile float cible[NB_AXES];
 static float courant[NB_AXES];
 static float vitesse[NB_AXES];      // deg par periode, etat de la rampe
@@ -87,13 +130,41 @@ static void attacher() {
     vitesse[i] = 0.0f;              // on repart a l'arret, pas sur une
                                     // vitesse datant d'avant le relachement
   }
+  servo_jumeau.attach(BROCHE_JUMEAU, US_MIN[IDX_INCL], US_MAX[IDX_INCL]);
   attache = true;
 }
 
 static void detacher() {
   if (!attache) return;
   for (int i = 0; i < NB_AXES; i++) servo[i].detach();
+  servo_jumeau.detach();
   attache = false;
+}
+
+// Largeur d'impulsion d'un angle servo, avec le neutre propre a l'axe.
+static int largeur(int i, float angle) {
+  const float f = angle / 180.0f;
+  return US_MIN[i] + (int)(f * (US_MAX[i] - US_MIN[i]) + 0.5f) + TRIM_US[i];
+}
+
+/* Le second servo d'inclinaison, derive du PREMIER au moment de l'ecriture.
+ *
+ * Il n'a volontairement ni cible, ni etat de rampe : il lit `courant[IDX_INCL]`
+ * tel qu'il vient d'etre calcule. Deux rampes independantes sur un meme joint
+ * divergeraient d'une periode a l'autre - arrondis, butees atteintes a des
+ * instants differents - et les deux servos se contrediraient. Un seul etat,
+ * donc, et le miroir applique a la sortie.
+ *
+ * C'est aussi le seul endroit a changer si le banc test_d2 montre que `Servo`
+ * ne sort rien sur D2 : l'impulsion s'ecrirait alors a la main.
+ */
+static void ecrire_jumeau(float angle_incl) {
+  const float a = MIROIR_JUMEAU ? (180.0f - angle_incl) : angle_incl;
+  const float f = a / 180.0f;
+  const int us = US_MIN[IDX_INCL]
+               + (int)(f * (US_MAX[IDX_INCL] - US_MIN[IDX_INCL]) + 0.5f)
+               + TRIM_US_JUMEAU;
+  servo_jumeau.writeMicroseconds(us);
 }
 
 // --- methodes exposees au Linux -------------------------------------------
@@ -125,7 +196,8 @@ bool relacher() {
 }
 
 String ping() {
-  return String("bras 5 axes + pince, ") + String(NB_AXES) + String(" servos, pret");
+  return String("bras 5 axes + pince, ") + String(NB_AXES + 1)
+       + String(" servos (inclinaison doublee), pret");
 }
 
 // --------------------------------------------------------------------------
@@ -206,8 +278,7 @@ void loop() {
     if (courant[i] < BUTEE_MIN[i]) { courant[i] = BUTEE_MIN[i]; vitesse[i] = 0.0f; }
     if (courant[i] > BUTEE_MAX[i]) { courant[i] = BUTEE_MAX[i]; vitesse[i] = 0.0f; }
 
-    const float f = (courant[i] - 0.0f) / 180.0f;
-    const int us = US_MIN[i] + (int)(f * (US_MAX[i] - US_MIN[i]) + 0.5f);
-    servo[i].writeMicroseconds(us);
+    servo[i].writeMicroseconds(largeur(i, courant[i]));
+    if (i == IDX_INCL) ecrire_jumeau(courant[i]);
   }
 }
