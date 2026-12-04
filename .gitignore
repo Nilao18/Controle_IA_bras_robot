@@ -9,6 +9,7 @@
 !analyse.py
 !fils_detection.py
 !calibrer_objectif.py
+!regler_servo.py
 !capture_definitions.py
 !installer_bureau.sh
 !damier_calibration.pdf
