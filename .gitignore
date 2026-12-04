@@ -15,6 +15,7 @@
 !mesure_profondeur.py
 !viewer/
 !sketch/
+!bridgetest/
 # et dans ces dossiers, pas de dechets
 *.pyc
 __pycache__/
