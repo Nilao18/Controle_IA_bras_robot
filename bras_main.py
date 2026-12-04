@@ -1816,6 +1816,23 @@ def _vue_annotee(main):
     return _dessiner(main, main.image, main.reperes)[0]
 
 
+def _taille_ecran(defaut=(1920, 1080)):
+    """Definition de la sortie video, lue sur le framebuffer.
+
+    La toile est composee a cette taille : en plein ecran la fenetre fait
+    celle de l'ecran, et composer plus petit obligerait Qt a agrandir, ce
+    qui rendrait le texte flou.
+    """
+    try:
+        with open("/sys/class/graphics/fb0/virtual_size", encoding="utf-8") as f:
+            w, h = (int(v) for v in f.read().strip().split(","))
+            if w > 0 and h > 0:
+                return w, h
+    except Exception:
+        pass
+    return defaut
+
+
 def affichage_possible(bavard=True):
     """Peut-on ouvrir une fenetre ? Verifie dans un SOUS-PROCESSUS.
 
@@ -1864,11 +1881,12 @@ class Ecran(threading.Thread):
     de capture, ou la file V4L2 servait systematiquement du perime.
     """
 
-    def __init__(self, main, titre="bras robot", plein_ecran=False):
+    def __init__(self, main, titre="bras robot", plein_ecran=True):
         super().__init__(daemon=True)
         self.main = main
         self.titre = titre
         self.plein_ecran = plein_ecran
+        self.taille = _taille_ecran()
         self.travail = None
         self.verrou = threading.Lock()
         self.arret = False
@@ -1902,13 +1920,73 @@ class Ecran(threading.Thread):
                                               cv2.WND_PROP_FULLSCREEN,
                                               cv2.WINDOW_FULLSCREEN)
                     self.ouverte = True
-                _poser_infos(cv2, img, infos)
-                cv2.imshow(self.titre, img)
+                cv2.imshow(self.titre, self._composer(img, infos))
                 cv2.waitKey(1)                 # sans quoi rien ne se rafraichit
             except Exception as e:
                 print("  ecran : %s" % e)      # l'ecran ne doit rien casser
                 self.arret = True
             self.ms = 1000.0 * (time.time() - t0)
+
+    def _composer(self, img, infos):
+        """Une toile plein ecran : la camera en haut, les donnees en bas.
+
+        Plutot qu'un bandeau pose SUR l'image. Sur un ecran de
+        demonstration le texte doit se lire de loin, et un bandeau assez
+        gros pour cela mange justement la partie de l'image ou la main se
+        trouve. Separer les deux rend les deux lisibles.
+
+        La camera est ajustee a la demi-hauteur et centree : elle est en 4/3
+        et l'ecran en 16/9, donc l'ajuster en largeur la ferait deborder bien
+        au-dela de la moitie haute. Les cotes restent noirs, et c'est le prix
+        de ne pas rogner l'image.
+        """
+        cv2 = self.main.cv2
+        import numpy as np
+        W, H = self.taille
+        haut = H // 2
+        toile = np.zeros((H, W, 3), np.uint8)
+
+        h0, w0 = img.shape[:2]
+        e = min(W / float(w0), haut / float(h0))
+        w, h = max(1, int(w0 * e)), max(1, int(h0 * e))
+        x0, y0 = (W - w) // 2, (haut - h) // 2
+        toile[y0:y0 + h, x0:x0 + w] = cv2.resize(
+            img, (w, h), interpolation=cv2.INTER_LINEAR)
+        cv2.line(toile, (0, haut), (W, haut), (70, 70, 70), 2)
+
+        items = list(infos.items())
+        if not items:
+            return toile
+        ech = W / 1920.0
+        cols = 3 if len(items) > 4 else max(1, len(items))
+        lignes = (len(items) + cols - 1) // cols
+        larg = W // cols
+        # hauteur de cellule deduite de la place disponible, pour que le
+        # texte grossisse quand il y a peu de valeurs a montrer
+        dispo = H - haut
+        cell = min(int(170 * ech), (dispo - int(80 * ech)) // max(1, lignes))
+        # bloc centre verticalement : avec peu de valeurs - la calibration
+        # n'en montre que quatre - tout se tasserait sinon en haut du cadre
+        y0t = haut + (dispo - cell * lignes) // 2
+        police = cv2.FONT_HERSHEY_SIMPLEX
+        utile = larg - int(56 * ech)
+        for i, (k, v) in enumerate(items):
+            cx = (i // lignes) * larg + int(28 * ech)
+            cy = y0t + (i % lignes) * cell
+            cv2.putText(toile, str(k), (cx, cy + int(cell * 0.30)),
+                        police, 0.62 * ech, (150, 150, 150),
+                        max(1, int(1.4 * ech)), cv2.LINE_AA)
+            # La consigne de calibration est une phrase, pas un nombre :
+            # a taille fixe elle deborde sur la colonne voisine. On reduit
+            # jusqu'a ce qu'elle tienne dans la sienne.
+            txt, e_v = str(v), 1.25 * ech
+            (tw, _), _ = cv2.getTextSize(txt, police, e_v, 2)
+            if tw > utile > 0:
+                e_v *= utile / float(tw)
+            cv2.putText(toile, txt, (cx, cy + int(cell * 0.82)),
+                        police, e_v, (255, 255, 255),
+                        max(2, int(2.1 * e_v)), cv2.LINE_AA)
+        return toile
 
     def fermer(self):
         self.arret = True
@@ -2326,7 +2404,7 @@ def principal(args) -> int:
     # qu'un echec de Qt tuerait le programme au lieu de le priver d'image.
     ecran = None
     if not args.sans_ecran and affichage_possible():
-        ecran = Ecran(main, plein_ecran=args.plein_ecran)
+        ecran = Ecran(main, plein_ecran=not args.fenetre)
         ecran.start()
         print("retour camera sur HDMI")
     elif args.sans_ecran:
@@ -2769,8 +2847,8 @@ if __name__ == "__main__":
                         "sans ce drapeau, seul le retour HDMI est affiche")
     p.add_argument("--sans-ecran", action="store_true",
                    help="ne pas afficher sur HDMI (lancement par SSH)")
-    p.add_argument("--plein-ecran", action="store_true",
-                   help="le retour HDMI occupe tout l'ecran")
+    p.add_argument("--fenetre", action="store_true",
+                   help="retour HDMI dans une fenetre plutot qu'en plein ecran")
     p.add_argument("--apercu", action="store_true",
                    help="ecrire ~/bras_main.jpg annote chaque seconde")
     p.add_argument("--mesure", action="store_true",
