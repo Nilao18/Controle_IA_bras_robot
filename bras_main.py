@@ -1159,7 +1159,7 @@ class Main:
 # ------------------------------------------------------------ calibration
 
 def _publier_calibration(visu, main, consigne, reste=None,
-                         attendu=None) -> None:
+                         attendu=None, ecran=None) -> None:
     """Retour camera pendant la calibration.
 
     Jusqu'ici la calibration se faisait a l'aveugle : le panneau camera
@@ -1168,10 +1168,7 @@ def _publier_calibration(visu, main, consigne, reste=None,
     "main non detectee" sans qu'on puisse voir si la main etait cadree, nette,
     ou simplement absente.
     """
-    if visu is None:
-        return
-    jpeg = _vue_annotee(main)
-    if jpeg is None:
+    if visu is None and ecran is None:
         return
     d = {"etape": consigne,
          "main": "vue" if main.reperes is not None else "ABSENTE"}
@@ -1181,11 +1178,16 @@ def _publier_calibration(visu, main, consigne, reste=None,
         d["travee px"] = "%.0f" % main.travee_a
     if attendu:
         d["attendu"] = attendu
-    visu.publier_image(jpeg, d)
+    if ecran is not None:
+        ecran.poser(_annoter(main, main.image, main.reperes), d)
+    if visu is not None:
+        jpeg = _vue_annotee(main)
+        if jpeg is not None:
+            visu.publier_image(jpeg, d)
 
 
 def _recolter(main: Main, duree: float, bavard: bool = False,
-              visu=None, consigne: str = "mesure") -> dict:
+              visu=None, consigne: str = "mesure", ecran=None) -> dict:
     """Accumule les mesures pendant une duree, par grandeur.
 
     Avec bavard, affiche la distance vue en direct : sans ca, impossible de
@@ -1203,7 +1205,8 @@ def _recolter(main: Main, duree: float, bavard: bool = False,
         m = main.lire()
         if time.time() > prochaine:
             prochaine = time.time() + 0.25
-            _publier_calibration(visu, main, consigne, fin - time.time())
+            _publier_calibration(visu, main, consigne, fin - time.time(),
+                                 ecran=ecran)
         if m:
             v["taille"].append(m["taille"])
             if main.travee_a:
@@ -1254,7 +1257,7 @@ def _pente(xs, ys):
     return num / den if den > 1e-9 else 0.0
 
 
-def calibrer(main: Main, visu=None) -> dict:
+def calibrer(main: Main, visu=None, ecran=None) -> dict:
     """Quatre temps, et du temps pour se placer.
 
     Le balayage vertical a disparu : la plage de pilotage est desormais la
@@ -1295,7 +1298,8 @@ def calibrer(main: Main, visu=None) -> dict:
             if t > prochaine:
                 prochaine = t + 0.2
                 _publier_calibration(visu, main, courante[0], fin - t,
-                                     "immobilise la main" if not prete else None)
+                                     "immobilise la main" if not prete else None,
+                                     ecran=ecran)
             if m is None or not main.travee_a:
                 fenetre = []                     # main perdue : on repart
                 time.sleep(0.01)
@@ -1341,7 +1345,7 @@ def calibrer(main: Main, visu=None) -> dict:
 
     etape(1, "POSE DE TRAVAIL : main OUVERTE, paume vers la camera",
           "doigts bien ecartes, a la distance ou tu piloteras le plus souvent")
-    v = _recolter(main, duree, visu=visu, consigne=courante[0])
+    v = _recolter(main, duree, visu=visu, consigne=courante[0], ecran=ecran)
     if len(v["dist"]) < 5:
         raise SystemExit("main non detectee - verifie l'eclairage et le cadrage")
     ref = _mediane(v["taille"])
@@ -1357,20 +1361,20 @@ def calibrer(main: Main, visu=None) -> dict:
 
     etape(2, "PINCE FERMEE : pouce et index qui se TOUCHENT",
           "colle-les vraiment l'un contre l'autre, sans bouger la main")
-    v = _recolter(main, duree, visu=visu, consigne=courante[0])
+    v = _recolter(main, duree, visu=visu, consigne=courante[0], ecran=ecran)
     pince_fermee = _mediane(v["pince"]) if len(v["pince"]) >= 5 else 0.25
 
     mini = REGLAGES["course_mini_m"]
     etape(3, "LE PLUS PRES : avance la main vers la camera",
           "aussi pres que tu la piloteras, main ouverte")
-    v = _recolter(main, duree, bavard=True, visu=visu, consigne=courante[0])
+    v = _recolter(main, duree, bavard=True, visu=visu, consigne=courante[0], ecran=ecran)
     if len(v["dist"]) < 5:
         raise SystemExit("main perdue pendant la calibration de profondeur")
     d_proche = _quantile(v["dist"], 0.15)
 
     etape(4, "LE PLUS LOIN : recule la main",
           "aussi loin que tu la piloteras, main ouverte")
-    v = _recolter(main, duree, bavard=True, visu=visu, consigne=courante[0])
+    v = _recolter(main, duree, bavard=True, visu=visu, consigne=courante[0], ecran=ecran)
     if len(v["dist"]) < 5:
         raise SystemExit("main perdue pendant la calibration de profondeur")
     d_loin = _quantile(v["dist"], 0.85)
@@ -1740,22 +1744,15 @@ class Resolveur:
         return self._res
 
 
-def _dessiner(main, img, reperes):
-    """Squelette sur une copie de l'image, puis encodage JPEG.
+def _annoter(main, img, reperes, large=0):
+    """Squelette sur une COPIE de l'image. Rend l'image dessinee.
 
-    Rend (jpeg, image dessinee). L'image et les reperes sont passes en
-    argument plutot que lus sur `main` : le fil de vue travaille sur ceux
-    d'une image donnee pendant que la boucle avance sur la suivante, et
-    `lire` remplace ces objets au lieu de les modifier sur place, donc en
-    tenir une reference suffit.
+    Separe de l'encodage JPEG parce que les deux sorties n'ont pas les memes
+    besoins : le navigateur veut un JPEG reduit, l'ecran HDMI veut l'image
+    en pleine definition et aucun encodage.
     """
     if img is None:
-        return None, None
-    # Reduite avant d'etre dessinee et encodee. Le panneau fait 330 px de
-    # large : envoyer du 640x480 coute un encodage plus lourd ici, et surtout
-    # un decodage plus lourd dans le navigateur, qui se paie en image de rendu
-    # volee au bras - la saccade se voyait synchronisee avec le retour camera.
-    large = int(REGLAGES["vue_largeur"])
+        return None
     h0, w0 = img.shape[:2]
     if large > 0 and w0 > large:
         img = main.cv2.resize(img, (large, max(1, round(h0 * large / w0))),
@@ -1765,11 +1762,50 @@ def _dessiner(main, img, reperes):
     if reperes is not None:
         h, w = img.shape[:2]
         pts = [(int(p.x * w), int(p.y * h)) for p in reperes]
+        ep = max(2, round(w / 320.0))
         for a, b in main.mp.solutions.hands.HAND_CONNECTIONS:
-            main.cv2.line(img, pts[a], pts[b], (0, 220, 0), 2)
+            main.cv2.line(img, pts[a], pts[b], (0, 220, 0), ep)
         for p in pts:
-            main.cv2.circle(img, p, 3, (0, 0, 230), -1)
-        main.cv2.circle(img, pts[9], 7, (255, 255, 255), 2)   # le point pilote
+            main.cv2.circle(img, p, ep + 1, (0, 0, 230), -1)
+        main.cv2.circle(img, pts[9], 3 * ep, (255, 255, 255), ep)  # point pilote
+    return img
+
+
+def _poser_infos(cv2, img, infos):
+    """Quelques lignes de texte en haut a gauche, sur un bandeau sombre.
+
+    Le bandeau n'est pas une coquetterie : du texte clair pose directement
+    sur un retour camera devient illisible des que la main passe dessous.
+    """
+    if not infos:
+        return
+    lignes = ["%s : %s" % (k, v) for k, v in infos.items()]
+    ech = max(0.45, img.shape[1] / 1280.0)
+    h = int(26 * ech)
+    bandeau = img[0:h * len(lignes) + h // 2, 0:img.shape[1]]
+    cv2.addWeighted(bandeau, 0.35, bandeau * 0, 0.65, 0, bandeau)
+    for i, t in enumerate(lignes):
+        cv2.putText(img, t, (int(10 * ech), int(h * (i + 0.8))),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55 * ech, (255, 255, 255),
+                    max(1, int(ech)), cv2.LINE_AA)
+
+
+def _dessiner(main, img, reperes):
+    """Squelette sur une copie de l'image, puis encodage JPEG.
+
+    Rend (jpeg, image dessinee). L'image et les reperes sont passes en
+    argument plutot que lus sur `main` : le fil de vue travaille sur ceux
+    d'une image donnee pendant que la boucle avance sur la suivante, et
+    `lire` remplace ces objets au lieu de les modifier sur place, donc en
+    tenir une reference suffit.
+    """
+    # Reduite avant d'etre dessinee et encodee. Le panneau fait 330 px de
+    # large : envoyer du 640x480 coute un encodage plus lourd ici, et surtout
+    # un decodage plus lourd dans le navigateur, qui se paie en image de rendu
+    # volee au bras - la saccade se voyait synchronisee avec le retour camera.
+    img = _annoter(main, img, reperes, int(REGLAGES["vue_largeur"]))
+    if img is None:
+        return None, None
     ok, buf = main.cv2.imencode(".jpg", img,
                                 [main.cv2.IMWRITE_JPEG_QUALITY, 65])
     return (buf.tobytes() if ok else None), img
@@ -1778,6 +1814,111 @@ def _dessiner(main, img, reperes):
 def _vue_annotee(main):
     """Image camera annotee, encodee en JPEG. Chemin non critique."""
     return _dessiner(main, main.image, main.reperes)[0]
+
+
+def affichage_possible(bavard=True):
+    """Peut-on ouvrir une fenetre ? Verifie dans un SOUS-PROCESSUS.
+
+    Ce detour n'est pas de la prudence gratuite. Quand l'affichage echoue,
+    OpenCV passe par Qt, et Qt ne leve pas d'exception : il ecrit son motif
+    sur la sortie d'erreur puis appelle abort(). Teste en direct, un echec
+    tuerait donc tout le programme de pilotage - lance par SSH sans serveur
+    graphique joignable, le bras s'arreterait net parce qu'on a voulu lui
+    montrer une image. Dans un sous-processus, l'echec coute un code de
+    retour et rien d'autre.
+
+    DISPLAY est pose avant l'essai : lance depuis une session SSH il est
+    vide alors que le serveur X tourne, et c'est exactement le cas mesure
+    sur la carte - refuse avec l'environnement tel quel, accepte avec
+    DISPLAY=:0.
+    """
+    if not os.environ.get("DISPLAY"):
+        os.environ["DISPLAY"] = ":0"
+    r = subprocess.run(
+        [sys.executable, "-c",
+         "import cv2; cv2.namedWindow('essai', cv2.WINDOW_NORMAL);"
+         " cv2.destroyWindow('essai')"],
+        capture_output=True, text=True, env=dict(os.environ))
+    if r.returncode == 0:
+        return True
+    if bavard:
+        motif = [l.strip() for l in (r.stderr or "").splitlines() if l.strip()]
+        print("  affichage HDMI indisponible : %s"
+              % (motif[-1] if motif else "code %d" % r.returncode))
+    return False
+
+
+class Ecran(threading.Thread):
+    """Retour camera sur la sortie HDMI, dans un fil a lui.
+
+    Pourquoi un fil dedie. OpenCV passe par Qt, et Qt veut qu'une fenetre
+    soit creee et servie par UN SEUL fil. Or l'affichage est alimente de
+    deux endroits : la boucle principale pendant la calibration, qui a lieu
+    avant que le fil de vue n'existe, puis le fil de vue ensuite. Si chacun
+    appelait imshow a son tour, la fenetre changerait de proprietaire en
+    cours de route. Ici les deux ne font que DEPOSER une image, et seul ce
+    fil-ci appelle imshow et waitKey.
+
+    Il ne garde que la derniere image. Si l'affichage prend du retard, c'est
+    l'image perimee qu'on laisse tomber et non la fraiche - la lecon du fil
+    de capture, ou la file V4L2 servait systematiquement du perime.
+    """
+
+    def __init__(self, main, titre="bras robot", plein_ecran=False):
+        super().__init__(daemon=True)
+        self.main = main
+        self.titre = titre
+        self.plein_ecran = plein_ecran
+        self.travail = None
+        self.verrou = threading.Lock()
+        self.arret = False
+        self.ouverte = False
+        self.ms = 0.0
+        self.abandons = 0
+
+    def poser(self, img, infos=None):
+        if img is None:
+            return
+        with self.verrou:
+            if self.travail is not None:
+                self.abandons += 1
+            self.travail = (img, infos or {})
+
+    def run(self):
+        cv2 = self.main.cv2
+        while not self.arret:
+            with self.verrou:
+                travail, self.travail = self.travail, None
+            if travail is None:
+                time.sleep(0.004)
+                continue
+            img, infos = travail
+            t0 = time.time()
+            try:
+                if not self.ouverte:
+                    cv2.namedWindow(self.titre, cv2.WINDOW_NORMAL)
+                    if self.plein_ecran:
+                        cv2.setWindowProperty(self.titre,
+                                              cv2.WND_PROP_FULLSCREEN,
+                                              cv2.WINDOW_FULLSCREEN)
+                    self.ouverte = True
+                _poser_infos(cv2, img, infos)
+                cv2.imshow(self.titre, img)
+                cv2.waitKey(1)                 # sans quoi rien ne se rafraichit
+            except Exception as e:
+                print("  ecran : %s" % e)      # l'ecran ne doit rien casser
+                self.arret = True
+            self.ms = 1000.0 * (time.time() - t0)
+
+    def fermer(self):
+        self.arret = True
+        self.join(timeout=1.0)
+        try:
+            if self.ouverte:
+                self.main.cv2.destroyWindow(self.titre)
+                self.main.cv2.waitKey(1)
+        except Exception:
+            pass
 
 
 class FilVue(threading.Thread):
@@ -1792,7 +1933,7 @@ class FilVue(threading.Thread):
     retour camera qui saute une image qu'une commande de bras qui retarde.
     """
 
-    def __init__(self, visu, main, verifier=None):
+    def __init__(self, visu, main, verifier=None, ecran=None):
         super().__init__(daemon=True)
         self.visu, self.main = visu, main
         self.verrou = threading.Lock()
@@ -1812,6 +1953,7 @@ class FilVue(threading.Thread):
         # l'encodage. On n'echantillonne qu'une pose sur deux ou trois, ce
         # qui suffit largement pour attraper une faute qui dure une seconde.
         self.verifier = verifier
+        self.ecran = ecran
 
     def poser(self, image, reperes, mesures, fichier=None, pose=None,
               ouverture=0.0, cible=None):
@@ -1831,11 +1973,22 @@ class FilVue(threading.Thread):
             t0 = time.time()
             img, reperes, mesures, fichier, pose, ouv, cible = travail
             try:
-                jpeg, dessin = _dessiner(self.main, img, reperes)
-                if jpeg is not None:
-                    self.visu.publier_image(jpeg, mesures)
-                if fichier and dessin is not None:
-                    self.main.cv2.imwrite(fichier, dessin)
+                # L'ecran veut l'image en pleine definition, le navigateur un
+                # JPEG reduit : deux annotations, et non une reduite qu'on
+                # agrandirait pour l'ecran.
+                if self.ecran is not None:
+                    self.ecran.poser(_annoter(self.main, img, reperes), mesures)
+                dessin = None
+                if self.visu is not None:
+                    jpeg, dessin = _dessiner(self.main, img, reperes)
+                    if jpeg is not None:
+                        self.visu.publier_image(jpeg, mesures)
+                if fichier:
+                    if dessin is None:
+                        dessin = _annoter(self.main, img, reperes,
+                                          int(REGLAGES["vue_largeur"]))
+                    if dessin is not None:
+                        self.main.cv2.imwrite(fichier, dessin)
             except Exception as e:                 # la vue ne doit rien casser
                 print("  fil de vue : %s" % e)
             self.ms = 1000.0 * (time.time() - t0)
@@ -2167,11 +2320,25 @@ def principal(args) -> int:
     b = Bras()
     resoudre = Resolveur(b, filtre, r["tolerance_pince"])
 
+    # L'ecran HDMI est le retour par defaut ; le simulateur et son serveur
+    # ne sont plus servis que sur demande. La faisabilite de l'affichage est
+    # eprouvee dans un sous-processus - voir affichage_possible() - parce
+    # qu'un echec de Qt tuerait le programme au lieu de le priver d'image.
+    ecran = None
+    if not args.sans_ecran and affichage_possible():
+        ecran = Ecran(main, plein_ecran=args.plein_ecran)
+        ecran.start()
+        print("retour camera sur HDMI")
+    elif args.sans_ecran:
+        print("retour HDMI desactive (--sans-ecran)")
+
     visu = None
-    if not args.sans_simu:
+    if args.serveur:
         from bras_viewer import Visualiseur
         visu = Visualiseur(port=args.port)
         visu.demarrer()
+    if ecran is None and visu is None:
+        print("aucun retour visuel : ni HDMI, ni serveur (--serveur)")
 
     moteurs = None
     if args.servos:
@@ -2182,7 +2349,7 @@ def principal(args) -> int:
         print("servos non pilotes (ajouter --servos)")
 
     regler_exposition(main)
-    cal = calibrer(main, visu)
+    cal = calibrer(main, visu, ecran=ecran)
 
     print()
     # Relevee au-dela des bornes courantes : les molettes font varier r_min et
@@ -2227,7 +2394,7 @@ def principal(args) -> int:
     # apres l'autre. Mesure : la sortie passait de 0,3 a 11,6 ms alors que
     # le bloc de correction seul en coute 1,6, et la cadence tombait de
     # 16,3 a 10,7 images par seconde.
-    fil_vue = FilVue(visu, main, None) if visu else None
+    fil_vue = FilVue(visu, main, None, ecran=ecran) if (visu or ecran) else None
     if fil_vue is not None:
         fil_vue.start()
 
@@ -2583,6 +2750,8 @@ def principal(args) -> int:
     finally:
         if fil_vue is not None:
             fil_vue.fermer()
+        if ecran is not None:
+            ecran.fermer()        # apres le fil de vue, qui l'alimente
         main.fermer()
         if moteurs:
             moteurs.fermer()
@@ -2595,7 +2764,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--servos", action="store_true", help="piloter reellement le bras")
-    p.add_argument("--sans-simu", action="store_true", help="ne pas servir le simulateur")
+    p.add_argument("--serveur", action="store_true",
+                   help="servir aussi le simulateur et son navigateur ; "
+                        "sans ce drapeau, seul le retour HDMI est affiche")
+    p.add_argument("--sans-ecran", action="store_true",
+                   help="ne pas afficher sur HDMI (lancement par SSH)")
+    p.add_argument("--plein-ecran", action="store_true",
+                   help="le retour HDMI occupe tout l'ecran")
     p.add_argument("--apercu", action="store_true",
                    help="ecrire ~/bras_main.jpg annote chaque seconde")
     p.add_argument("--mesure", action="store_true",
