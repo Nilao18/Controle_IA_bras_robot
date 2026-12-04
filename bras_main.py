@@ -2895,6 +2895,9 @@ def principal(args) -> int:
                 if fil_vue is not None:
                     print(f"       vue {fil_vue.ms:5.1f} ms hors boucle"
                           f"   vues abandonnees {fil_vue.abandons}"
+                          + (f"   ecran {ecran.ms:5.1f} ms"
+                             f"  abandonnees {ecran.abandons}"
+                             if ecran is not None else "")
                           + (f"   rattrapes {rattrapes}" if rattrapes else ""))
                 ki = max(cum["nik"], 1)
                 print(f"       dont  commandes {1000*cum['cmd']/ki:5.1f}"
