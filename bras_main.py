@@ -1999,13 +1999,19 @@ class Ecran(threading.Thread):
         if not items:
             return toile
         ech = W / 1920.0
-        cols = 3 if len(items) > 4 else max(1, len(items))
+        # Le nombre de colonnes suit la LARGEUR, et non le nombre de
+        # valeurs. L'ecran est en portrait : trois colonnes y feraient
+        # 360 px chacune, et "paume ouverte face camera" s'y reduirait a
+        # presque rien. On vise des colonnes d'environ 480 px - deux en
+        # portrait, quatre en paysage - et on n'en fait jamais plus qu'il
+        # n'y a de valeurs.
+        cols = max(1, min(len(items), int(W // 480)))
         lignes = (len(items) + cols - 1) // cols
         larg = W // cols
         # hauteur de cellule deduite de la place disponible, pour que le
         # texte grossisse quand il y a peu de valeurs a montrer
         dispo = H - haut
-        cell = min(int(170 * ech), (dispo - int(80 * ech)) // max(1, lignes))
+        cell = min(260, (dispo - int(80 * ech)) // max(1, lignes))
         # bloc centre verticalement : avec peu de valeurs - la calibration
         # n'en montre que quatre - tout se tasserait sinon en haut du cadre
         y0t = haut + (dispo - cell * lignes) // 2
@@ -2015,18 +2021,58 @@ class Ecran(threading.Thread):
             cx = (i // lignes) * larg + int(28 * ech)
             cy = y0t + (i % lignes) * cell
             cv2.putText(toile, str(k), (cx, cy + int(cell * 0.30)),
-                        police, 0.62 * ech, (150, 150, 150),
-                        max(1, int(1.4 * ech)), cv2.LINE_AA)
+                        police, 0.0068 * cell, (150, 150, 150),
+                        max(1, int(0.016 * cell)), cv2.LINE_AA)
             # La consigne de calibration est une phrase, pas un nombre :
             # a taille fixe elle deborde sur la colonne voisine. On reduit
             # jusqu'a ce qu'elle tienne dans la sienne.
-            txt, e_v = str(v), 1.25 * ech
+            # L'echelle suit la HAUTEUR DE CELLULE et non la largeur de
+            # l'ecran. Echelonne sur la largeur, le texte retrecissait en
+            # portrait alors que l'ecran garde la meme taille physique : il
+            # y a moins de colonnes, donc plus de place par valeur, et le
+            # texte devrait grossir et non maigrir. La largeur de colonne
+            # reste une borne, appliquee juste apres.
+            txt, e_v = str(v), 0.0136 * cell
             (tw, _), _ = cv2.getTextSize(txt, police, e_v, 2)
+            rangs = [txt]
             if tw > utile > 0:
-                e_v *= utile / float(tw)
-            cv2.putText(toile, txt, (cx, cy + int(cell * 0.82)),
-                        police, e_v, (255, 255, 255),
-                        max(2, int(2.1 * e_v)), cv2.LINE_AA)
+                mots = txt.split()
+                # Couper en deux plutot que reduire, quand la hauteur le
+                # permet. La consigne de calibration est la ligne la plus
+                # importante de cet ecran, et reduite pour tenir dans sa
+                # colonne elle devenait plus petite que le compte a rebours
+                # d'a cote. On ne coupe qu'au-dessus de 180 px de cellule :
+                # en dessous, deux rangs mordraient sur la valeur suivante.
+                coupe = None
+                if len(mots) > 1 and cell >= 180:
+                    for k in range(1, len(mots)):
+                        a1, a2 = " ".join(mots[:k]), " ".join(mots[k:])
+                        m = max(cv2.getTextSize(a1, police, e_v, 2)[0][0],
+                                cv2.getTextSize(a2, police, e_v, 2)[0][0])
+                        if coupe is None or m < coupe[0]:
+                            coupe = (m, [a1, a2])
+                # On compare les tailles OBTENUES, au lieu d'exiger que les
+                # deux rangs tiennent a taille pleine - ce qui n'arrive
+                # jamais pour une phrase, et faisait retomber chaque fois
+                # sur la reduction. Deux rangs ne valent que s'ils laissent
+                # un texte nettement plus grand, et jamais plus grand que la
+                # taille nominale.
+                e1 = e_v * utile / float(tw)
+                e2 = (min(e_v, e_v * utile / float(coupe[0]))
+                      if coupe else 0.0)
+                if coupe is not None and e2 >= 1.3 * e1:
+                    rangs, e_v = coupe[1], e2 * 0.92
+                else:
+                    e_v = e1
+            ep = max(2, int(2.1 * e_v))
+            if len(rangs) == 1:
+                cv2.putText(toile, rangs[0], (cx, cy + int(cell * 0.82)),
+                            police, e_v, (255, 255, 255), ep, cv2.LINE_AA)
+            else:
+                for j, rg in enumerate(rangs):
+                    cv2.putText(toile, rg,
+                                (cx, cy + int(cell * (0.64 + 0.26 * j))),
+                                police, e_v, (255, 255, 255), ep, cv2.LINE_AA)
         return toile
 
     def fermer(self):
