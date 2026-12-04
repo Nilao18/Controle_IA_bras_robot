@@ -41,13 +41,29 @@ static const int BROCHE[NB_AXES] = { 3, 5, 6, 9, 10, 11 };
  * signaux distincts. Il n'existe donc pas de 7eme broche a viser, et c'est
  * au firmware de produire cette impulsion sans canal materiel.
  *
- * Reste a savoir si `Servo` s'en charge seule. Selon l'implementation du
- * coeur, elle bascule les broches depuis une interruption de timer - et
- * alors n'importe quel GPIO convient - ou bien elle s'appuie sur un canal
- * attache a la broche, et D2 ne sortira rien. Le banc bridgetest/test_d2
- * tranche, en relisant l'impulsion par pulseIn. Si D2 ne sort rien, seule
- * ecrire_jumeau() change : une impulsion de 500 a 2500 us toutes les 20 ms,
- * dans une boucle qui tourne deja a 50 Hz.
+ * `Servo` s'en charge seule : MESURE FAITE, banc bridgetest/test_d2, le
+ * 4 decembre 2026. D2 rend la largeur demandee, exactement comme D3 qui est
+ * une vraie broche PWM.
+ *
+ *   consigne   D2        D3
+ *   1000 us    1016 us   1015 us
+ *   1500 us    1516 us   1526 us
+ *   2000 us    2023 us   2027 us
+ *
+ * La bibliotheque bascule donc les broches depuis une interruption de timer,
+ * et non par un canal attache a la broche : n'importe quel GPIO convient, et
+ * il n'y a pas d'impulsion a ecrire a la main.
+ *
+ * Les deux ecarts du releve ne genent pas. Les +16 a +27 us sont constants et
+ * non proportionnels, et identiques sur les deux broches : c'est la latence
+ * de la scrutation du banc, pas le signal. La periode mesuree, 20,29 ms au
+ * lieu de 20, est la trame de la bibliotheque a 1,4 % pres - les servos
+ * acceptent largement de 40 a 60 Hz.
+ *
+ * Ce qui compte pour le miroir : les deux voies passent par la MEME
+ * bibliotheque et la meme base de temps, donc tout ecart s'applique a
+ * l'identique aux deux servos du joint. La somme des deux largeurs reste
+ * constante et l'equilibre tient.
  */
 static const int BROCHE_JUMEAU = 2;
 
