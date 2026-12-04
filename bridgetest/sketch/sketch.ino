@@ -11,6 +11,8 @@
  * Methodes exposees sur le Bridge :
  *   set_angles(base, epaule, coude, inclinaison, rotation)  -> bool
  *   set_pince(ouverture)                                    -> bool
+ *   rearmer()                                               -> bool
+ *   en_arret()                                              -> bool
  *   get_angle(index)                                        -> float
  *   relacher()                                              -> bool
  *   ping()                                                  -> String
@@ -94,6 +96,50 @@ static const int BROCHE_JUMEAU = 2;
  */
 static const int BROCHE_EN_CMD = 4;
 
+/* Bouton d'arret, sur D7. Contact NORMALEMENT FERME vers la masse, tire au
+ * 3,3 V par R804 : D7 a 1 signifie arret, qu'on ait appuye ou que le fil
+ * soit coupe. Le repli est donc du bon cote, et c'est pour cela que le
+ * contact est NF et non NO.
+ *
+ * La broche est declaree en simple entree et non en entree tiree : R804 fait
+ * ce travail, et un tirage interne en parallele ne ferait que brouiller le
+ * raisonnement sur les valeurs.
+ *
+ * Le reamorcage est DELIBERE : relacher le bouton ne suffit pas, il faut un
+ * appel a rearmer() depuis le Linux. Sans cela le bras repartirait de
+ * lui-meme des que le contact se referme, ce qui surprendrait la main qui
+ * vient de l'arreter. Le relachement doit en outre etre stable, faute de
+ * quoi un rebond du contact autoriserait le reamorcage.
+ *
+ * CE QU'UN ARRET NE PEUT PAS EVITER. Les rails coupes, les servos sont mous
+ * et le bras tombe sous son poids. Or il n'y a aucun retour de position : au
+ * reamorcage, le MCU croit toujours le bras ou il l'avait laisse, et la rampe
+ * part donc d'une position fausse. Le rattrapage est inevitable sans capteur.
+ * Voir REPRISE_LENTE_MS, qui en limite la violence.
+ */
+static const int BROCHE_ARRET = 7;
+static const unsigned long RELACHE_STABLE_MS = 100;
+
+/* Reprise lente apres toute remise sous tension des servos.
+ *
+ * Le probleme n'est pas propre au bouton : le watchdog relache aussi, et le
+ * bras tombe aussi. Dans les deux cas le MCU reprend avec un `courant` qui
+ * ne dit plus ou est le bras, et le premier ordre recu demande un grand
+ * deplacement depuis une position fausse. La rampe, qui lisse pourtant bien
+ * les mouvements ordinaires, ne protege de rien ici : elle calcule son
+ * freinage depuis ce meme `courant` errone.
+ *
+ * On bride donc vitesse et acceleration pendant un court instant apres
+ * chaque attachement - reamorcage, watchdog, premier demarrage. Le
+ * rattrapage a lieu quand meme, mais lentement, et une main posee sur le
+ * bras a le temps de l'accompagner.
+ *
+ * Le bridage est pose dans attacher(), et non dans rearmer(), parce qu'il
+ * doit couvrir les trois cas et pas seulement le bouton.
+ */
+static const unsigned long REPRISE_LENTE_MS = 1500;
+static const float REPRISE_FACTEUR = 0.25f;
+
 /* Sens du jumeau. VRAI = monte face au premier, donc commande inversee :
  * 1500 - delta quand l'autre recoit 1500 + delta.
  *
@@ -157,6 +203,9 @@ static volatile float cible[NB_AXES];
 static float courant[NB_AXES];
 static float vitesse[NB_AXES];      // deg par periode, etat de la rampe
 static bool attache = false;
+static bool arrete = false;
+static unsigned long depuis_relache = 0;   // 0 = bouton encore actif
+static unsigned long reprise = 0;          // 0 = pas de reprise en cours
 static unsigned long dernier_ordre = 0;
 static unsigned long dernier_cycle = 0;
 
@@ -167,6 +216,7 @@ static float borne(int i, float v) {
 }
 
 static void attacher() {
+  if (arrete) return;               // un arret ne se contourne pas par un ordre
   if (attache) return;
   for (int i = 0; i < NB_AXES; i++) {
     servo[i].attach(BROCHE[i], US_MIN[i], US_MAX[i]);
@@ -176,6 +226,7 @@ static void attacher() {
   servo_jumeau.attach(BROCHE_JUMEAU, US_MIN[IDX_INCL], US_MAX[IDX_INCL]);
   // les impulsions d'abord, la puissance ensuite - voir BROCHE_EN_CMD
   digitalWrite(BROCHE_EN_CMD, HIGH);
+  reprise = millis();               // voir REPRISE_LENTE_MS
   attache = true;
 }
 
@@ -242,6 +293,23 @@ bool relacher() {
   return true;
 }
 
+bool en_arret() { return arrete; }
+
+/* Sort de l'arret. Rend faux - et ne fait rien - si le bouton est encore
+ * actif ou vient juste d'etre relache.
+ */
+bool rearmer() {
+  if (digitalRead(BROCHE_ARRET) == HIGH) return false;
+  if (depuis_relache == 0 || millis() - depuis_relache < RELACHE_STABLE_MS)
+    return false;
+  // la cible revient sur la derniere position connue : au reamorcage le bras
+  // se remet ou il etait, et ne part pas rejoindre un ordre d'avant l'arret
+  for (int i = 0; i < NB_AXES; i++) cible[i] = courant[i];
+  arrete = false;
+  Monitor.println("rearme - la cible est revenue sur la derniere position connue");
+  return true;
+}
+
 String ping() {
   return String("bras 5 axes + pince, ") + String(NB_AXES + 1)
        + String(" servos (inclinaison doublee), pret");
@@ -257,6 +325,7 @@ void setup() {
   // le seul tirage de R801
   pinMode(BROCHE_EN_CMD, OUTPUT);
   digitalWrite(BROCHE_EN_CMD, LOW);
+  pinMode(BROCHE_ARRET, INPUT);     // R804 tire la ligne, voir BROCHE_ARRET
 
   for (int i = 0; i < NB_AXES; i++) {
     cible[i] = REPOS[i];
@@ -268,6 +337,8 @@ void setup() {
   Bridge.provide("set_pince", set_pince);
   Bridge.provide("get_angle", get_angle);
   Bridge.provide("relacher", relacher);
+  Bridge.provide("rearmer", rearmer);
+  Bridge.provide("en_arret", en_arret);
   Bridge.provide("ping", ping);
 
   Monitor.println("sketch bras pret - rails coupes et servos detaches "
@@ -278,6 +349,22 @@ void loop() {
   const unsigned long t = millis();
   if (t - dernier_cycle < PERIODE_MS) return;
   dernier_cycle = t;
+
+  /* Le bouton d'arret est lu AVANT tout le reste, et meme quand les servos
+   * sont detaches : son etat doit suivre le contact a tout instant, sans quoi
+   * un arret survenu au repos ne serait jamais vu.
+   */
+  if (digitalRead(BROCHE_ARRET) == HIGH) {
+    depuis_relache = 0;
+    if (!arrete) {
+      arrete = true;
+      detacher();
+      Monitor.println("ARRET : bouton enfonce ou fil coupe - rails coupes");
+    }
+  } else if (depuis_relache == 0) {
+    depuis_relache = t;              // debut du relachement, a confirmer
+  }
+  if (arrete) return;
 
   // watchdog : plus d'ordre depuis un moment, on relache pour ne pas forcer
   if (attache && dernier_ordre != 0 && (t - dernier_ordre) > WATCHDOG_MS) {
@@ -294,9 +381,15 @@ void loop() {
    * terme, l'axe arriverait a pleine vitesse et devrait s'arreter net - le
    * depassement et l'a-coup qu'on cherche justement a supprimer.
    */
+  float k = 1.0f;                               // bridage de reprise
+  if (reprise != 0) {
+    if (t - reprise > REPRISE_LENTE_MS) reprise = 0;
+    else k = REPRISE_FACTEUR;
+  }
+
   for (int i = 0; i < NB_AXES; i++) {
-    const float vmax = V_MAX[i] * T;            // deg par periode
-    const float amax = A_MAX[i] * T * T;        // deg par periode au carre
+    const float vmax = V_MAX[i] * T * k;        // deg par periode
+    const float amax = A_MAX[i] * T * T * k;    // deg par periode au carre
     const float e = cible[i] - courant[i];
 
     float vise = e;                             // tout rattraper, si possible
