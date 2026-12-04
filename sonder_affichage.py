@@ -96,18 +96,39 @@ def main() -> int:
     # que Qt n'y leve pas une exception : il appelle abort() et tue le
     # processus. Teste en direct, cette sonde mourait avant d'avoir affiche
     # le reste de son releve, c'est-a-dire precisement quand on en a besoin.
-    essai = subprocess.run(
-        [sys.executable, "-c",
-         "import cv2; cv2.namedWindow('sonde', cv2.WINDOW_NORMAL);"
-         " cv2.destroyWindow('sonde'); print('ok')"],
-        capture_output=True, text=True)
-    if "ok" in essai.stdout:
-        print("  namedWindow       ACCEPTE - cv2.imshow suffit")
-    else:
-        motif = (essai.stderr or essai.stdout).strip().splitlines()
-        print("  namedWindow       REFUSE (code %d)" % essai.returncode)
-        for l in motif[:4]:
-            print("     ", l.strip())
+    # Deux essais : avec l'environnement tel quel, puis en forcant DISPLAY
+    # sur le serveur X trouve. Une session SSH voit la socket X mais son
+    # DISPLAY est vide, et le controle d'acces peut la refuser meme une fois
+    # DISPLAY pose : c'est le piege classique, et il se distingue d'une
+    # absence de support par le message d'erreur.
+    for nom, sup in (("environnement tel quel", {}),
+                     ("DISPLAY=:0", {"DISPLAY": ":0"})):
+        env = dict(os.environ)
+        env.update(sup)
+        essai = subprocess.run(
+            [sys.executable, "-c",
+             "import cv2; cv2.namedWindow('sonde', cv2.WINDOW_NORMAL);"
+             " cv2.destroyWindow('sonde'); print('ok')"],
+            capture_output=True, text=True, env=env)
+        if "ok" in essai.stdout:
+            print("  namedWindow, %-22s ACCEPTE" % nom)
+        else:
+            motif = [l.strip() for l in
+                     (essai.stderr or essai.stdout).strip().splitlines()
+                     if l.strip()]
+            print("  namedWindow, %-22s REFUSE (code %d)"
+                  % (nom, essai.returncode))
+            for l in motif[-3:]:
+                print("       ", l)
+
+    titre("acces au serveur X depuis cette session")
+    print("  XAUTHORITY        %s" % (os.environ.get("XAUTHORITY") or "(vide)"))
+    for f in ("~/.Xauthority", "/run/user/1000/gdm/Xauthority"):
+        p = os.path.expanduser(f)
+        print("  %-18s %s" % (f, "present" if os.path.exists(p) else "absent"))
+    print("  xhost             %s" % commande(["xhost"]))
+    print("  qui tient X       %s" % commande(
+        ["sh", "-c", "ps -o user=,comm= -C Xorg -C X -C Xwayland 2>/dev/null"]))
 
     titre("paquets qui touchent a l'affichage")
     liste = commande([sys.executable, "-m", "pip", "list"])
