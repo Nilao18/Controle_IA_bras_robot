@@ -22,8 +22,19 @@
  *
  * La mesure est faite a la main, avec digitalRead et micros() : ni
  * oscilloscope, ni pulseIn, dont la presence sur ce coeur n'est pas acquise.
- * La sortie passe par Monitor, comme le sketch du bras - c'est le chemin
- * dont on sait qu'il arrive jusqu'au Linux.
+ *
+ * Le resultat est relevable de DEUX facons. Monitor, comme le sketch du
+ * bras, et surtout une methode `mesure()` sur le Bridge, qui rend le dernier
+ * releve sous forme de texte : c'est le chemin que bras_servo.py emprunte
+ * tous les jours pour `ping`, donc celui dont on sait qu'il fonctionne.
+ *
+ *   python3 -c "
+ *   from bras_servo import BrasServo
+ *   with BrasServo() as m: print(m.bridge.call('mesure', timeout=10))"
+ *
+ * Le releve est refait en continu dans loop() et seulement range la ;
+ * `mesure()` ne fait que le rendre, donc l'appel ne bloque pas le Bridge
+ * pendant la seconde que prend le balayage.
  */
 
 #include <Arduino_RouterBridge.h>
@@ -87,6 +98,10 @@ static long periode_us(int broche) {
 
 static void dire(const char *t) { Monitor.println(t); }
 
+static String resume = String("pas encore de releve");
+
+String mesure() { return resume; }
+
 void setup() {
   Bridge.begin();
   Monitor.begin();
@@ -96,6 +111,8 @@ void setup() {
   s_test.attach(BROCHE_TEST, 500, 2500);
   s_temoin.attach(BROCHE_TEMOIN, 500, 2500);
 
+  Bridge.provide("mesure", mesure);
+
   dire("");
   dire("test D2 : fil D2-D12, fil D3-D13, rien d'autre");
   dire("0 = la broche reste basse, aucune impulsion");
@@ -103,6 +120,7 @@ void setup() {
 }
 
 void loop() {
+  String bilan = String("");
   for (int i = 0; i < NB_CONSIGNES; i++) {
     const int us = CONSIGNES[i];
     s_test.writeMicroseconds(us);
@@ -114,12 +132,15 @@ void loop() {
     const long pa = periode_us(LECTURE_TEST);
     const long pb = periode_us(LECTURE_TEMOIN);
 
-    Monitor.println(String("consigne ") + String(us)
-                  + String(" us   D2 teste ") + String((int)a)
-                  + String(" us (periode ") + String((int)pa)
-                  + String(")   D3 temoin ") + String((int)b)
-                  + String(" us (periode ") + String((int)pb) + String(")"));
+    const String ligne = String("consigne ") + String(us)
+                       + String(" us   D2 teste ") + String((int)a)
+                       + String(" us (periode ") + String((int)pa)
+                       + String(")   D3 temoin ") + String((int)b)
+                       + String(" us (periode ") + String((int)pb) + String(")");
+    Monitor.println(ligne);
+    bilan = bilan + ligne + String("\n");
   }
+  resume = bilan;
   dire("---");
   dire("D2 suit les consignes a quelques dizaines d'us -> `Servo` suffit");
   dire("D2 a 0 et D3 suit -> D2 ne sort rien, impulsion a ecrire a la main");
