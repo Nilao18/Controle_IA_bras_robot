@@ -1,9 +1,11 @@
 #!/bin/bash
 # Configure la UNO Q pour qu'elle demarre directement sur le bureau XFCE,
-# ecran toujours allume, sans mot de passe ni verrouillage.
+# en portrait, ecran toujours allume, sans mot de passe ni verrouillage.
 #
 #   sudo ~/installer_bureau.sh            installe
 #   sudo ~/installer_bureau.sh --retirer  remet la configuration d'origine
+#   sudo ROTATION=right ~/installer_bureau.sh   autre sens de rotation
+#   (left : le bord gauche de l'ecran devient le haut ; normal : paysage)
 #
 # Puis redemarrer proprement : sudo reboot
 #
@@ -12,6 +14,8 @@
 #   ~/.config/autostart/<verrou>.desktop                 verrou d'ecran desactive
 #   ~/.config/autostart/demo-ecran.desktop               ecran jamais eteint
 #   ~/.local/bin/demo-ecran.sh                           (lance par le precedent)
+#   /etc/lightdm/lightdm.conf.d/51-demo-rotation.conf    portrait des le demarrage
+#   /usr/local/bin/demo-rotation.sh                      (lance par le precedent)
 #
 # RACINE permet de tester le script dans un dossier vide :
 #   RACINE=/tmp/essai UTILISATEUR=arduino ./installer_bureau.sh
@@ -21,12 +25,17 @@ set -euo pipefail
 RACINE="${RACINE:-}"
 UTILISATEUR="${UTILISATEUR:-${SUDO_USER:-arduino}}"
 SESSION="xfce"                       # /usr/share/xsessions/xfce.desktop
+ROTATION="${ROTATION:-left}"          # valide sur l'ecran le 4/12/2026
+case "$ROTATION" in normal|left|right|inverted) ;;
+    *) echo "ROTATION : normal, left, right ou inverted" >&2; exit 1 ;; esac
 MAISON="$RACINE/home/$UTILISATEUR"
 [ -z "$RACINE" ] && MAISON="$(getent passwd "$UTILISATEUR" | cut -d: -f6)"
 
 CONF_LIGHTDM="$RACINE/etc/lightdm/lightdm.conf.d/50-demo-autologin.conf"
 AUTOSTART="$MAISON/.config/autostart"
 SCRIPT_ECRAN="$MAISON/.local/bin/demo-ecran.sh"
+CONF_ROTATION="$RACINE/etc/lightdm/lightdm.conf.d/51-demo-rotation.conf"
+SCRIPT_ROTATION="$RACINE/usr/local/bin/demo-rotation.sh"
 # Les deux verrous possibles sous XFCE. On ne desactive que ceux qui existent.
 VERROUS="light-locker xfce4-screensaver"
 
@@ -40,7 +49,8 @@ proprietaire() {   # ce que le script cree dans le dossier personnel revient a l
 }
 
 if [ "${1:-}" = "--retirer" ]; then
-    rm -fv "$CONF_LIGHTDM" "$AUTOSTART/demo-ecran.desktop" "$SCRIPT_ECRAN"
+    rm -fv "$CONF_LIGHTDM" "$AUTOSTART/demo-ecran.desktop" "$SCRIPT_ECRAN" \
+           "$CONF_ROTATION" "$SCRIPT_ROTATION"
     for v in $VERROUS; do rm -fv "$AUTOSTART/$v.desktop"; done
     echo "configuration d'origine remise. sudo reboot pour l'appliquer."
     exit 0
@@ -57,6 +67,26 @@ autologin-user-timeout=0
 autologin-session=$SESSION
 EOF
 echo "ouverture automatique : $CONF_LIGHTDM"
+
+# 1 bis. Portrait ------------------------------------------------------------
+# LightDM lance display-setup-script des que le serveur X demarre, avant meme
+# l'ouverture de session : l'ecran est en portrait du debut a la fin.
+# Il ne doit JAMAIS echouer : un echec empecherait LightDM de demarrer.
+mkdir -p "$(dirname "$SCRIPT_ROTATION")"
+cat > "$SCRIPT_ROTATION" <<EOF
+#!/bin/sh
+# Ecrit par installer_bureau.sh. Oriente la premiere sortie video branchee.
+SORTIE=\$(xrandr --query 2>/dev/null | awk '/ connected/{print \$1; exit}')
+[ -n "\$SORTIE" ] && xrandr --output "\$SORTIE" --rotate $ROTATION 2>/dev/null
+exit 0
+EOF
+chmod 755 "$SCRIPT_ROTATION"
+cat > "$CONF_ROTATION" <<EOF
+# Ecrit par installer_bureau.sh. Supprimer pour revenir au paysage.
+[Seat:*]
+display-setup-script=/usr/local/bin/demo-rotation.sh
+EOF
+echo "rotation $ROTATION : $CONF_ROTATION"
 
 # 2. Pas de verrouillage ---------------------------------------------------
 # Un fichier du meme nom dans ~/.config/autostart, avec Hidden=true, masque
@@ -78,6 +108,8 @@ cat > "$SCRIPT_ECRAN" <<'EOF'
 #!/bin/sh
 # Ecran de demonstration : ni economiseur, ni mise en veille, ni verrou.
 xset s off s noblank -dpms
+# reappliquee a l'ouverture de session, au cas ou XFCE remettrait un profil d'ecran
+[ -x /usr/local/bin/demo-rotation.sh ] && /usr/local/bin/demo-rotation.sh
 if command -v xfconf-query >/dev/null; then
     pm="xfconf-query -c xfce4-power-manager -n -p /xfce4-power-manager"
     $pm/dpms-enabled                  -t bool -s false 2>/dev/null || true
