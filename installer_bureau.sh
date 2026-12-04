@@ -16,6 +16,7 @@
 #   ~/.local/bin/demo-ecran.sh                           (lance par le precedent)
 #   /etc/lightdm/lightdm.conf.d/51-demo-rotation.conf    portrait des le demarrage
 #   /usr/local/bin/demo-rotation.sh                      (lance par le precedent)
+#   ~/Desktop/demo-*.desktop                             icones des demos
 #
 # RACINE permet de tester le script dans un dossier vide :
 #   RACINE=/tmp/essai UTILISATEUR=arduino ./installer_bureau.sh
@@ -36,6 +37,8 @@ AUTOSTART="$MAISON/.config/autostart"
 SCRIPT_ECRAN="$MAISON/.local/bin/demo-ecran.sh"
 CONF_ROTATION="$RACINE/etc/lightdm/lightdm.conf.d/51-demo-rotation.conf"
 SCRIPT_ROTATION="$RACINE/usr/local/bin/demo-rotation.sh"
+BUREAU="$MAISON/Desktop"
+PYTHON="$MAISON/hand_env/bin/python3"
 # Les deux verrous possibles sous XFCE. On ne desactive que ceux qui existent.
 VERROUS="light-locker xfce4-screensaver"
 
@@ -50,7 +53,7 @@ proprietaire() {   # ce que le script cree dans le dossier personnel revient a l
 
 if [ "${1:-}" = "--retirer" ]; then
     rm -fv "$CONF_LIGHTDM" "$AUTOSTART/demo-ecran.desktop" "$SCRIPT_ECRAN" \
-           "$CONF_ROTATION" "$SCRIPT_ROTATION"
+           "$CONF_ROTATION" "$SCRIPT_ROTATION" "$BUREAU"/demo-*.desktop
     for v in $VERROUS; do rm -fv "$AUTOSTART/$v.desktop"; done
     echo "configuration d'origine remise. sudo reboot pour l'appliquer."
     exit 0
@@ -108,6 +111,12 @@ cat > "$SCRIPT_ECRAN" <<'EOF'
 #!/bin/sh
 # Ecran de demonstration : ni economiseur, ni mise en veille, ni verrou.
 xset s off s noblank -dpms
+# icones du bureau marquees comme sures (sinon XFCE demande confirmation)
+for f in "$HOME"/Desktop/demo-*.desktop; do
+    [ -e "$f" ] || continue
+    command -v gio >/dev/null && gio set -t string "$f" \
+        metadata::xfce-exe-checksum "$(sha256sum "$f" | cut -d' ' -f1)" 2>/dev/null
+done
 # reappliquee a l'ouverture de session, au cas ou XFCE remettrait un profil d'ecran
 [ -x /usr/local/bin/demo-rotation.sh ] && /usr/local/bin/demo-rotation.sh
 if command -v xfconf-query >/dev/null; then
@@ -127,6 +136,28 @@ Exec=$SCRIPT_ECRAN
 EOF
 echo "ecran toujours allume : $SCRIPT_ECRAN"
 
+# 4. Icones du bureau --------------------------------------------------------
+# XFCE refuse de lancer une icone qu'il n'a pas vue marquee comme sure : le
+# script de session (demo-ecran.sh) la marque a chaque ouverture.
+icone() {   # icone <fichier> <nom> <description> <image> <programme.py>
+    cat > "$BUREAU/$1.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$2
+Comment=$3
+Icon=$4
+Exec=$PYTHON $MAISON/$5
+Path=$MAISON
+Terminal=false
+EOF
+    chmod 755 "$BUREAU/$1.desktop"
+    echo "icone : $BUREAU/$1.desktop"
+}
+mkdir -p "$BUREAU"
+icone demo-mise-au-point "Mise au point" \
+      "Retour camera pour regler la nettete de l'objectif" camera-photo mise_au_point.py
+
+proprietaire "$BUREAU"/demo-*.desktop
 proprietaire "$MAISON/.config" "$AUTOSTART" "$AUTOSTART"/*.desktop \
              "$MAISON/.local" "$MAISON/.local/bin" "$SCRIPT_ECRAN"
 echo
