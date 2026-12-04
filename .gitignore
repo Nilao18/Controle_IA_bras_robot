@@ -10,6 +10,7 @@
 !fils_detection.py
 !calibrer_objectif.py
 !regler_servo.py
+!sonder_affichage.py
 !capture_definitions.py
 !installer_bureau.sh
 !mise_au_point.py
