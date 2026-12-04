@@ -11,10 +11,13 @@ dessus. Le panneau garde le meilleur score atteint et affiche ou l'on en est.
 Le score ne se compare qu'a scene et eclairage egaux : on remet le maximum a
 zero quand on change de scene.
 
-Commandes : clic sur ZERO / FERMER, ou touches R (zero) et Q / Echap (fermer).
+Commandes : clic sur ZERO / TOURNER / FERMER, ou touches R, T et Q / Echap.
+TOURNER fait defiler les quatre orientations ; le choix est garde dans
+~/mise_au_point.json. Par defaut, celle de la demo A (retournement vertical).
 Erreurs ecrites dans ~/mise_au_point.log (il n'y a pas de terminal).
 """
 
+import json
 import os
 import re
 import subprocess
@@ -31,6 +34,10 @@ from capture_definitions import ouvrir, zone_centrale, nettete
 DEFINITION = (1280, 720)          # definition native du capteur (mesure du 4/12)
 FENETRE = "mise au point"
 JOURNAL = os.path.expanduser("~/mise_au_point.log")
+REGLAGE = os.path.expanduser("~/mise_au_point.json")
+# code cv2.flip, ou None ; dans l'ordre du bouton TOURNER
+ORIENTATIONS = [(0, "retournee (comme le bras)"), (-1, "tournee de 180"),
+                (1, "miroir"), (None, "brute")]
 LISSAGE = 5                       # images : mediane contre le bruit du score
 VERT = (0, 220, 0)
 BLANC = (255, 255, 255)
@@ -49,6 +56,23 @@ def taille_ecran():
     except Exception:
         pass
     return 1080, 1920
+
+
+def lire_orientation():
+    try:
+        with open(REGLAGE) as f:
+            i = int(json.load(f)["orientation"])
+        return i % len(ORIENTATIONS)
+    except Exception:
+        return 0
+
+
+def garder_orientation(i):
+    try:
+        with open(REGLAGE, "w") as f:
+            json.dump({"orientation": i}, f)
+    except OSError:
+        pass
 
 
 def texte(img, t, x, y, taille, couleur=BLANC, epais=2, centre=False):
@@ -80,7 +104,7 @@ class Ecran:
                 return nom
         return None
 
-    def composer(self, img, score, maxi, img_s):
+    def composer(self, img, score, maxi, img_s, orientation=""):
         W, H = self.W, self.H
         c = np.full((H, W, 3), FOND, np.uint8)
         u = max(1, min(W, H) // 1080)     # echelle des textes
@@ -113,13 +137,17 @@ class Ecran:
         y += 40 * u + marge // 2
         y += texte(c, "max %.0f   -   %d %% du max" % (maxi, round(100 * part)),
                    W // 2, y, 1.0 * u, centre=True) + marge
-        y += texte(c, "%.0f img/s" % img_s, W // 2, y, 0.7 * u, GRIS, centre=True) + marge
+        y += texte(c, "%.0f img/s   -   image %s" % (img_s, orientation),
+                   W // 2, y, 0.7 * u, GRIS, centre=True) + marge
 
         # boutons en bas
         hb = 120 * u
         yb = H - marge - hb
-        self.bouton(c, "zero", "ZERO", marge, yb, W // 2 - marge // 2, yb + hb)
-        self.bouton(c, "fermer", "FERMER", W // 2 + marge // 2, yb, W - marge, yb + hb)
+        lb = (W - 4 * marge) // 3
+        for i, (nom, etiquette) in enumerate((("zero", "ZERO"), ("tourner", "TOURNER"),
+                                              ("fermer", "FERMER"))):
+            xb = marge + i * (lb + marge)
+            self.bouton(c, nom, etiquette, xb, yb, xb + lb, yb + hb)
 
         # loupe : centre de l'image, pixels natifs agrandis sans lissage
         dispo_h = yb - marge - y
@@ -144,7 +172,11 @@ def principal(device=0):
                     "--set-ctrl=auto_exposure=3"], capture_output=True)
     cap = ouvrir(device, *DEFINITION)
     ecran = Ecran(*taille_ecran())
-    etat = {"maxi": 0.0, "fin": False}
+    etat = {"maxi": 0.0, "fin": False, "orientation": lire_orientation()}
+
+    def tourner():
+        etat["orientation"] = (etat["orientation"] + 1) % len(ORIENTATIONS)
+        garder_orientation(etat["orientation"])
     recents = deque(maxlen=LISSAGE)
 
     def souris(evenement, x, y, *_):
@@ -152,6 +184,8 @@ def principal(device=0):
             nom = ecran.clic(x, y)
             if nom == "zero":
                 etat["maxi"] = 0.0
+            elif nom == "tourner":
+                tourner()
             elif nom == "fermer":
                 etat["fin"] = True
 
@@ -165,6 +199,9 @@ def principal(device=0):
             ok, img = cap.read()
             if not ok:
                 continue
+            code, libelle = ORIENTATIONS[etat["orientation"]]
+            if code is not None:
+                img = cv2.flip(img, code)
             recents.append(nettete(img, 0.30))
             score = float(np.median(recents))
             if len(recents) == LISSAGE:
@@ -172,12 +209,14 @@ def principal(device=0):
             t = time.monotonic()
             img_s = 0.9 * img_s + 0.1 / max(t - t_prec, 1e-3)
             t_prec = t
-            cv2.imshow(FENETRE, ecran.composer(img, score, etat["maxi"], img_s))
+            cv2.imshow(FENETRE, ecran.composer(img, score, etat["maxi"], img_s, libelle))
             touche = cv2.waitKey(1) & 0xFF
             if touche in (ord("q"), ord("Q"), 27):
                 break
             if touche in (ord("r"), ord("R")):
                 etat["maxi"] = 0.0
+            if touche in (ord("t"), ord("T")):
+                tourner()
             if cv2.getWindowProperty(FENETRE, cv2.WND_PROP_VISIBLE) < 1:
                 break
     finally:
