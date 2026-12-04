@@ -5,81 +5,124 @@
  * d'inclinaison, J502 - sur D2. Or D2 est PB3, et les six sorties PWM de
  * l'UNO Q sont D3, D5, D6, D9, D10 et D11 : D2 n'en fait pas partie.
  *
- * Cela ne condamne rien d'avance. `Servo` ne passe pas forcement par
- * analogWrite : selon l'implementation du coeur, elle bascule les broches
- * depuis une interruption de timer, et alors n'importe quel GPIO convient.
- * Si au contraire elle s'appuie sur un canal de timer attache a la broche,
- * D2 ne sortira rien et la carte demandera un strap. Mieux vaut le savoir
- * avant de la faire fabriquer que apres.
+ * Aucune autre broche n'aurait fait mieux : la carte expose exactement six
+ * PWM materiels et le montage en miroir demande sept signaux distincts. La
+ * question n'est donc pas de corriger la carte mais de savoir comment le
+ * firmware doit emettre cette impulsion. Deux cas :
  *
- * Le test se mesure lui-meme, sans oscilloscope : on commande une largeur
- * d'impulsion connue et on la relit avec pulseIn sur une autre broche.
+ *   - `Servo` bascule les broches depuis une interruption de timer, et
+ *     alors n'importe quel GPIO convient : on la garde telle quelle ;
+ *   - `Servo` s'appuie sur un canal de timer attache a la broche, et D2 ne
+ *     sort rien : on ecrit l'impulsion a la main dans ecrire_jumeau().
  *
- *   CABLAGE : un fil entre D2 et D12, et un autre entre D3 et D13.
- *             D3 sert de temoin - c'est une vraie broche PWM, deja utilisee
- *             par la base, donc si D3 echoue aussi c'est le test qui est
- *             en cause et non D2.
+ * CABLAGE : un fil entre D2 et D12, un fil entre D3 et D13.
+ *           Rien d'autre - ni servo, ni resistance.
+ *           D3 est une vraie broche PWM et sert de temoin : si D3 echoue
+ *           aussi, c'est le cablage ou le banc, pas D2.
  *
- * Lecture du resultat : les largeurs mesurees doivent suivre les consignes
- * a quelques dizaines de microsecondes pres. Une mesure a 0 ou erratique
- * sur D2 alors que D3 suit, et D2 ne convient pas.
+ * La mesure est faite a la main, avec digitalRead et micros() : ni
+ * oscilloscope, ni pulseIn, dont la presence sur ce coeur n'est pas acquise.
+ * La sortie passe par Monitor, comme le sketch du bras - c'est le chemin
+ * dont on sait qu'il arrive jusqu'au Linux.
  */
 
+#include <Arduino_RouterBridge.h>
 #include <Servo.h>
 
-static const int BROCHE_TEST   = 2;    // le 7eme signal, sans PWM materiel
-static const int LECTURE_TEST  = 12;
-static const int BROCHE_TEMOIN = 3;    // vraie broche PWM, pour comparaison
+static const int BROCHE_TEST    = 2;    // le 7eme signal, sans PWM materiel
+static const int LECTURE_TEST   = 12;
+static const int BROCHE_TEMOIN  = 3;    // vraie broche PWM, pour comparer
 static const int LECTURE_TEMOIN = 13;
 
 static const int CONSIGNES[] = { 1000, 1500, 2000 };
+static const int NB_CONSIGNES = 3;
+
+static const unsigned long PATIENCE_US = 60000UL;   // trois periodes de 20 ms
 
 Servo s_test, s_temoin;
 
-static long mesurer(int broche) {
-  // moyenne de cinq impulsions ; pulseIn rend 0 si rien ne vient
-  long somme = 0;
-  int vues = 0;
-  for (int k = 0; k < 5; k++) {
-    unsigned long us = pulseIn(broche, HIGH, 50000UL);
-    if (us > 0) { somme += (long)us; vues++; }
-  }
-  return vues ? somme / vues : 0;
+/* Largeur d'une impulsion haute, en microsecondes.
+ * Rend 0 si la broche reste basse - aucune impulsion - et -1 si elle reste
+ * haute, ce qui n'est pas un signal servo non plus.
+ */
+static long largeur_us(int broche) {
+  unsigned long t0 = micros();
+  while (digitalRead(broche) == HIGH)             // attendre l'etat bas
+    if (micros() - t0 > PATIENCE_US) return -1;
+  t0 = micros();
+  while (digitalRead(broche) == LOW)              // attendre le front montant
+    if (micros() - t0 > PATIENCE_US) return 0;
+  const unsigned long debut = micros();
+  while (digitalRead(broche) == HIGH)             // jusqu'au front descendant
+    if (micros() - debut > PATIENCE_US) return -1;
+  return (long)(micros() - debut);
 }
 
+// Mediane de cinq mesures : une interruption peut allonger une lecture.
+static long mesurer(int broche) {
+  long v[5];
+  for (int k = 0; k < 5; k++) v[k] = largeur_us(broche);
+  for (int i = 1; i < 5; i++)                     // tri par insertion
+    for (int j = i; j > 0 && v[j - 1] > v[j]; j--) {
+      const long t = v[j]; v[j] = v[j - 1]; v[j - 1] = t;
+    }
+  return v[2];
+}
+
+// Periode entre deux fronts montants : doit valoir 20 ms.
+static long periode_us(int broche) {
+  unsigned long t0 = micros();
+  while (digitalRead(broche) == HIGH)
+    if (micros() - t0 > PATIENCE_US) return -1;
+  t0 = micros();
+  while (digitalRead(broche) == LOW)
+    if (micros() - t0 > PATIENCE_US) return 0;
+  const unsigned long premier = micros();
+  while (digitalRead(broche) == HIGH)
+    if (micros() - premier > PATIENCE_US) return -1;
+  while (digitalRead(broche) == LOW)
+    if (micros() - premier > PATIENCE_US) return 0;
+  return (long)(micros() - premier);
+}
+
+static void dire(const char *t) { Monitor.println(t); }
+
 void setup() {
-  Serial.begin(115200);
-  delay(1500);
+  Bridge.begin();
+  Monitor.begin();
+
   pinMode(LECTURE_TEST, INPUT);
   pinMode(LECTURE_TEMOIN, INPUT);
-
   s_test.attach(BROCHE_TEST, 500, 2500);
   s_temoin.attach(BROCHE_TEMOIN, 500, 2500);
 
-  Serial.println();
-  Serial.println("test D2 : fil D2-D12 et fil D3-D13");
-  Serial.println("consigne     D2 (teste)   D3 (temoin)");
+  dire("");
+  dire("test D2 : fil D2-D12, fil D3-D13, rien d'autre");
+  dire("0 = la broche reste basse, aucune impulsion");
+  dire("-1 = la broche reste haute, pas un signal servo");
+}
 
-  for (unsigned i = 0; i < sizeof(CONSIGNES) / sizeof(CONSIGNES[0]); i++) {
+void loop() {
+  for (int i = 0; i < NB_CONSIGNES; i++) {
     const int us = CONSIGNES[i];
     s_test.writeMicroseconds(us);
     s_temoin.writeMicroseconds(us);
-    delay(400);                       // le temps que quelques periodes passent
+    delay(300);                       // le temps que quelques periodes passent
+
     const long a = mesurer(LECTURE_TEST);
     const long b = mesurer(LECTURE_TEMOIN);
-    Serial.print("  ");
-    Serial.print(us);
-    Serial.print(" us  ->  ");
-    Serial.print(a);
-    Serial.print(" us      ");
-    Serial.print(b);
-    Serial.println(" us");
+    const long pa = periode_us(LECTURE_TEST);
+    const long pb = periode_us(LECTURE_TEMOIN);
+
+    Monitor.println(String("consigne ") + String(us)
+                  + String(" us   D2 teste ") + String((int)a)
+                  + String(" us (periode ") + String((int)pa)
+                  + String(")   D3 temoin ") + String((int)b)
+                  + String(" us (periode ") + String((int)pb) + String(")"));
   }
-
-  Serial.println();
-  Serial.println("D2 suit les consignes  -> la carte est bonne telle quelle");
-  Serial.println("D2 a 0 et D3 suit      -> D2 ne sort rien, il faut un strap");
-  Serial.println("les deux a 0           -> le cablage ou le test, pas D2");
+  dire("---");
+  dire("D2 suit les consignes a quelques dizaines d'us -> `Servo` suffit");
+  dire("D2 a 0 et D3 suit -> D2 ne sort rien, impulsion a ecrire a la main");
+  dire("les deux a 0 -> le cablage ou le banc, pas D2");
+  delay(5000);
 }
-
-void loop() {}
