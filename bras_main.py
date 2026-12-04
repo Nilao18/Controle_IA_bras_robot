@@ -809,9 +809,21 @@ def charger_molettes(r: dict) -> str:
     except Exception as e:
         return "molettes : %s illisible (%s), valeurs du code" % (chemin, e)
     repris = [k for k in MOLETTES if k in d]
+    # On NOMME ce qui s'ecarte du code. Annoncer "30 reglages repris" sans
+    # dire lesquels laisse un fichier vieux de plusieurs semaines remplacer
+    # en silence un defaut qu'on vient de changer : on cherche alors dans le
+    # code, ou le defaut est pourtant correct. Le piege a deja coute une
+    # regression attribuee au mauvais correctif.
+    ecarts = []
     for k in repris:
-        r[k] = float(d[k])
-    return "molettes : %d reglages repris de %s" % (len(repris), FICHIER_MOLETTES)
+        v = float(d[k])
+        if abs(v - float(r[k])) > 1e-9:
+            ecarts.append("%s %g au lieu de %g" % (k, v, float(r[k])))
+        r[k] = v
+    msg = "molettes : %d reglages repris de %s" % (len(repris), FICHIER_MOLETTES)
+    if ecarts:
+        msg += "\n  ecarts au code : " + " | ".join(ecarts)
+    return msg
 
 
 def garder_molettes(valeurs: dict) -> None:
@@ -2546,6 +2558,18 @@ def principal(args) -> int:
     else:
         print("objectif : non calibre (lance calibrer_objectif.py)")
     print(charger_molettes(r))
+    # Les forcages passent APRES les molettes : la ligne de commande doit
+    # pouvoir corriger un fichier vieux de plusieurs semaines.
+    for forcage in (getattr(args, "reglage", None) or []):
+        cle, _, val = forcage.partition("=")
+        cle = cle.strip()
+        if cle not in r:
+            raise SystemExit("reglage inconnu : %s" % cle)
+        try:
+            r[cle] = float(val)
+        except ValueError:
+            raise SystemExit("valeur illisible pour %s : %s" % (cle, val))
+        print("  reglage force : %s = %g" % (cle, r[cle]))
 
     f_base = lisseur(r["ancre_base_deg"])
     f_r = lisseur(r["ancre_r_mm"])
@@ -2949,6 +2973,10 @@ if __name__ == "__main__":
                         "sans ce drapeau, seul le retour HDMI est affiche")
     p.add_argument("--sans-ecran", action="store_true",
                    help="ne pas afficher sur HDMI (lancement par SSH)")
+    p.add_argument("--reglage", action="append", metavar="CLE=VALEUR",
+                   help="force un reglage apres les molettes ; repetable. "
+                        "Les molettes vivent sur la page web, eteinte par "
+                        "defaut : ceci permet d'en changer un sans serveur")
     p.add_argument("--fenetre", action="store_true",
                    help="retour HDMI dans une fenetre plutot qu'en plein ecran")
     p.add_argument("--apercu", action="store_true",
