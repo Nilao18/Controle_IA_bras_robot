@@ -23,6 +23,7 @@ Par defaut rien ne bouge physiquement : seul le simulateur est alimente.
 from __future__ import annotations
 
 import argparse
+import atexit
 import glob
 import json
 import math
@@ -1919,13 +1920,42 @@ class Ecran(threading.Thread):
                         cv2.setWindowProperty(self.titre,
                                               cv2.WND_PROP_FULLSCREEN,
                                               cv2.WINDOW_FULLSCREEN)
+                        cv2.waitKey(1)      # laisse le gestionnaire agir
                     self.ouverte = True
+                    self.taille = self._taille_fenetre()
                 cv2.imshow(self.titre, self._composer(img, infos))
                 cv2.waitKey(1)                 # sans quoi rien ne se rafraichit
             except Exception as e:
                 print("  ecran : %s" % e)      # l'ecran ne doit rien casser
                 self.arret = True
             self.ms = 1000.0 * (time.time() - t0)
+        # La fenetre est detruite par le fil QUI L'A CREEE. Le faire depuis
+        # le fil appelant ramenerait le probleme d'affinite que cette classe
+        # existe pour eviter.
+        try:
+            if self.ouverte:
+                cv2.destroyWindow(self.titre)
+                cv2.waitKey(1)
+        except Exception:
+            pass
+
+    def _taille_fenetre(self):
+        """Taille reelle de la fenetre, une fois ouverte.
+
+        Mesuree plutot que lue sur le framebuffer. Le premier jet composait
+        a la definition de /dev/fb0, et c'etait faux des que la sortie est
+        tournee : l'ecran etait en portrait, le serveur X en 1080x1920, et
+        la toile de 1920x1080 s'y trouvait reduite et letterboxee. Demander
+        sa taille a la fenetre vaut pour toutes les rotations, sans avoir a
+        les connaitre.
+        """
+        try:
+            x, y, w, h = self.main.cv2.getWindowImageRect(self.titre)
+            if w > 16 and h > 16:
+                return int(w), int(h)
+        except Exception:
+            pass
+        return self.taille
 
     def _composer(self, img, infos):
         """Une toile plein ecran : la camera en haut, les donnees en bas.
@@ -1990,13 +2020,7 @@ class Ecran(threading.Thread):
 
     def fermer(self):
         self.arret = True
-        self.join(timeout=1.0)
-        try:
-            if self.ouverte:
-                self.main.cv2.destroyWindow(self.titre)
-                self.main.cv2.waitKey(1)
-        except Exception:
-            pass
+        self.join(timeout=1.5)
 
 
 class FilVue(threading.Thread):
@@ -2406,6 +2430,12 @@ def principal(args) -> int:
     if not args.sans_ecran and affichage_possible():
         ecran = Ecran(main, plein_ecran=not args.fenetre)
         ecran.start()
+        # La calibration peut lever SystemExit - "main non detectee" - bien
+        # avant le `finally` qui ferme tout. Le fil d'ecran tournait alors
+        # pendant la destruction de l'interpreteur, et le programme se
+        # terminait sur "FATAL: exception not rethrown / Aborted" au lieu de
+        # son message. atexit couvre CHAQUE sortie, y compris celle-la.
+        atexit.register(ecran.fermer)
         print("retour camera sur HDMI")
     elif args.sans_ecran:
         print("retour HDMI desactive (--sans-ecran)")
