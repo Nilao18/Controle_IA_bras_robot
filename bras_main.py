@@ -114,6 +114,21 @@ REGLAGES = {
     # cadence de pilotage. Il ne peut pas la DEPASSER : l'affichage est
     # alimente par la boucle de detection, pas par la camera.
     "periode_vue_s": 0.04, "vue_largeur": 400,
+    # Periode de redessin du PANNEAU DE DONNEES, independante de celle de
+    # l'image. Mesure sur la carte : une composition coute 19 a 35 ms, dont
+    # l'essentiel part dans les vingt-six traces de texte anti-crenele en
+    # grande taille - pas dans le redimensionnement de la camera. Or des
+    # chiffres rafraichis douze fois par seconde sont illisibles : c'est
+    # l'image qui doit etre fluide, pas eux. Le panneau survit d'une image a
+    # l'autre dans la toile reutilisee, il suffit de ne pas le refaire.
+    "periode_donnees_s": 0.30,
+    # Echelle de composition. A 1,0 la toile fait la taille de l'ecran. En
+    # dessous, tout devient moins cher d'un coup - redimensionnement, copie,
+    # effacement, traces, ET le blit de Qt - ce qu'aucun autre levier ne fait.
+    # Reste a savoir si Qt agrandit l'image a la taille de la fenetre. Si oui
+    # on gagne gratuitement ; si non, l'image occupe une partie de l'ecran et
+    # il faut revenir a 1,0. Un essai tranche, et il ne se devine pas.
+    "echelle_ecran": 1.0,
     # L'exposition etait reglee une seule fois au demarrage, en manuel. Quand
     # la lumiere de la piece baisse - un debut de soiree suffit - l'image
     # s'assombrit, les reperes se degradent, et la profondeur part sans que
@@ -1942,6 +1957,8 @@ class Ecran(threading.Thread):
         self.ms_affi = 0.0       # imshow + waitKey
         self.abandons = 0
         self.toile = None
+        self.t_donnees = 0.0
+        self.cles_donnees = None
 
     def poser(self, img, infos=None):
         if img is None:
@@ -2011,7 +2028,8 @@ class Ecran(threading.Thread):
         """
         cv2 = self.main.cv2
         import numpy as np
-        W, H = self.taille
+        e = max(0.2, min(1.0, float(REGLAGES["echelle_ecran"])))
+        W, H = (int(self.taille[0] * e), int(self.taille[1] * e))
         haut = H // 2
         # Toile reutilisee d'une image a l'autre. En allouer une neuve
         # revient a effacer six megaoctets par image pour rien : les bandes
@@ -2019,9 +2037,9 @@ class Ecran(threading.Thread):
         # entierement reecrite. Seule la moitie basse a besoin d'etre
         # effacee. Mesure : 12,2 ms contre 9,2 sur la carte.
         toile = self.toile
-        if toile is None or toile.shape[0] != H or toile.shape[1] != W:
+        neuve = toile is None or toile.shape[0] != H or toile.shape[1] != W
+        if neuve:
             toile = self.toile = np.zeros((H, W, 3), np.uint8)
-        toile[haut:] = 0
 
         h0, w0 = img.shape[:2]
         e = min(W / float(w0), haut / float(h0))
@@ -2029,6 +2047,18 @@ class Ecran(threading.Thread):
         x0, y0 = (W - w) // 2, (haut - h) // 2
         toile[y0:y0 + h, x0:x0 + w] = cv2.resize(
             img, (w, h), interpolation=cv2.INTER_LINEAR)
+        # Le panneau n'est refait qu'a sa propre cadence. Un changement de
+        # cles le refait aussi sans attendre : la calibration remplace ses
+        # consignes, et une consigne en retard d'un tiers de seconde serait
+        # une consigne fausse.
+        cles = tuple(infos.keys())
+        maintenant = time.time()
+        if not (neuve or cles != self.cles_donnees
+                or maintenant - self.t_donnees
+                >= REGLAGES["periode_donnees_s"]):
+            return toile
+        self.t_donnees, self.cles_donnees = maintenant, cles
+        toile[haut:] = 0
         cv2.line(toile, (0, haut), (W, haut), (70, 70, 70), 2)
 
         items = list(infos.items())
