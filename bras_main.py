@@ -2942,6 +2942,12 @@ def principal(args) -> int:
             if n % 30 == 0:
                 dt = t - t0
                 rec = distances[-300:]
+                # "lum 0" ne veut pas dire image noire : la luminosite
+                # n'est mesuree qu'en l'ABSENCE de main dans le champ, seul
+                # moment ou la moyenne mesure la piece et non la paume. Main
+                # vue sans interruption, elle n'a donc jamais ete mesuree -
+                # et le zero se lisait comme une panne.
+                txt_lum = ("%.0f" % main.lum) if main.lum > 0.0 else "--"
                 print(f"  {n/dt:4.1f} img/s  main {100*n_main/n:3.0f}%  "
                       f"IK {100*n_ik/max(n_main,1):3.0f}%  |  "
                       f"R {cr:5.0f}  Z {cz:5.0f}  pince {co:4.0f}  "
@@ -2950,7 +2956,7 @@ def principal(args) -> int:
                       f"{1000*cal['d_loin']:.0f})"
                       f"  sauts {main.porte.rejets}"
                       f"  bord {main.hors_cadre}"
-                      f"  lum {main.lum:.0f}"
+                      f"  lum {txt_lum}"
                       f"  cos {main.cos_t or 0:.2f}"
                       f"  expo {main.reglages_expo}"
                       f"{'  VEILLE' if veille.active else ''}"
