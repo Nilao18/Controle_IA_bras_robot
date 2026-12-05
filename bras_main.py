@@ -1938,6 +1938,8 @@ class Ecran(threading.Thread):
         self.arret = False
         self.ouverte = False
         self.ms = 0.0
+        self.ms_compo = 0.0      # composition de la toile
+        self.ms_affi = 0.0       # imshow + waitKey
         self.abandons = 0
         self.toile = None
 
@@ -1968,8 +1970,18 @@ class Ecran(threading.Thread):
                                               cv2.WINDOW_FULLSCREEN)
                         cv2.waitKey(1)      # laisse le gestionnaire agir
                     self.ouverte = True
-                cv2.imshow(self.titre, self._composer(img, infos))
+                # Les deux moities sont chronometrees a part : elles ne se
+                # corrigent pas avec les memes leviers. La composition se
+                # reduit en composant plus petit ou en tracant moins ;
+                # imshow, lui, depend de la taille envoyee a Qt et de rien
+                # d'autre. Un chiffre global ne dirait pas lequel attaquer.
+                t1 = time.time()
+                toile = self._composer(img, infos)
+                t2 = time.time()
+                cv2.imshow(self.titre, toile)
                 cv2.waitKey(1)                 # sans quoi rien ne se rafraichit
+                self.ms_compo = 1000.0 * (t2 - t1)
+                self.ms_affi = 1000.0 * (time.time() - t2)
             except Exception as e:
                 print("  ecran : %s" % e)      # l'ecran ne doit rien casser
                 self.arret = True
@@ -2934,6 +2946,8 @@ def principal(args) -> int:
                     print(f"       vue {fil_vue.ms:5.1f} ms hors boucle"
                           f"   vues abandonnees {fil_vue.abandons}"
                           + (f"   ecran {ecran.ms:5.1f} ms"
+                             f" = compo {ecran.ms_compo:5.1f}"
+                             f" + affichage {ecran.ms_affi:5.1f}"
                              f"  abandonnees {ecran.abandons}"
                              if ecran is not None else "")
                           + (f"   rattrapes {rattrapes}" if rattrapes else ""))
