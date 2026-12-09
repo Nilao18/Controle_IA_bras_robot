@@ -68,6 +68,40 @@ PERIODE = 0.25          # bien sous les 1,5 s du watchdog du firmware
 REPOS = [90.0, 0.0, 0.0, 0.0, 90.0, 0.0]   # doit suivre REPOS[] du sketch
 
 
+def desarmer(m) -> None:
+    """Sort le firmware de l'arret, s'il y est.
+
+    Le verrou est MEMORISE, et c'est voulu : relacher le bouton ne suffit
+    pas, il faut un appel a rearmer(). Sans quoi le bras repartirait de
+    lui-meme des que le contact se referme, sous la main qui vient de
+    l'arreter.
+
+    Mais au banc la carte de puissance n'est pas la, donc rien ne tire D7 au
+    3,3 V : la broche flotte jusqu'a ce qu'on pose le cavalier. Si elle est
+    passee a l'etat haut ne serait-ce qu'un instant - au demarrage de la
+    carte, avant le cavalier - le firmware s'est verrouille, et mettre D7 a
+    la masse ensuite ne le deverrouille pas. D'ou cet appel, sans lequel le
+    banc semble casse sans raison visible.
+    """
+    try:
+        if not bool(m.bridge.call("en_arret", timeout=2.0)):
+            return
+    except Exception:
+        return                      # firmware anterieur : rien a desarmer
+    print("  le firmware etait en ARRET - D7 a flotte avant le cavalier.")
+    for _ in range(5):
+        try:
+            if bool(m.bridge.call("rearmer", timeout=2.0)):
+                print("  rearme.")
+                return
+        except Exception as e:
+            print("  rearmement impossible : %s" % e)
+            return
+        time.sleep(0.25)            # le relachement doit etre stable 100 ms
+    print("  REARMEMENT REFUSE : D7 est toujours vu a l'etat haut.")
+    print("  Verifie le cavalier D7 vers GND avant d'aller plus loin.")
+
+
 def principal(a) -> int:
     from bras_servo import BrasServo
 
@@ -75,7 +109,7 @@ def principal(a) -> int:
 
     print("banc de mise a zero\n")
     print("  servo signal  ->  %s" % BROCHE_BANC)
-    print("  servo +       ->  alimentation 5,0 V, fusible 1 A")
+    print("  servo +       ->  alimentation 5,0 V, via un fusible")
     print("  servo -       ->  alimentation ET une broche GND de l'UNO Q")
     print("  D7            ->  GND     sinon le firmware reste en ARRET")
     print("  D8            ->  GND     sinon il croit la pince en prise")
@@ -89,27 +123,51 @@ def principal(a) -> int:
 
     with BrasServo() as m:
         print("  ", m.ping())
+        desarmer(m)
         try:
             m.envoyer(pose[:5])
             m.pince_deg(pose[5])
         except Exception as e:
             raise SystemExit("le MCU refuse la consigne : %s" % e)
 
-        # Une seconde pour laisser la rampe converger, puis on relit. Si le
-        # firmware etait verrouille en arret - cavalier D7 oublie - l'angle
-        # ne suivrait pas la consigne, et c'est la qu'on le voit.
-        time.sleep(1.0)
-        try:
-            lu = float(m.lire(AXE_BANC))
-        except Exception:
-            lu = float("nan")
-        if not abs(lu - angle) <= 2.0:
-            print("\n  ATTENTION : le MCU annonce %.1f degre au lieu de %.1f."
-                  % (lu, angle))
-            print("  Le plus probable est le cavalier D7 oublie : le firmware")
-            print("  est alors verrouille en arret et n'applique rien.\n")
-        else:
+        # On attend que l'angle se stabilise plutot qu'un delai fixe. Apres
+        # chaque attachement le firmware bride vitesse et acceleration a 25 %
+        # pendant 1,5 s, si bien qu'aller de la pose de repos - 90 degres sur
+        # cette broche - jusqu'a 0 demande deux a trois secondes. Une premiere
+        # version lisait apres une seconde et criait a l'erreur sur un
+        # mouvement parfaitement normal.
+        lu, bouge = float("nan"), False
+        fin = time.time() + 6.0
+        while time.time() < fin:
+            m.envoyer(pose[:5])
+            m.pince_deg(pose[5])
+            time.sleep(0.25)
+            try:
+                v = float(m.lire(AXE_BANC))
+            except Exception:
+                break
+            if not (v != v) and abs(v - lu) > 0.05:
+                bouge = True
+            lu = v
+            if abs(lu - angle) <= 1.0:
+                break
+
+        if abs(lu - angle) <= 1.0:
             print("  le MCU tient %s a %.1f degre" % (BROCHE_BANC, lu))
+        elif bouge:
+            print("\n  le MCU est a %.1f degre et bouge encore vers %.1f."
+                  % (lu, angle))
+            print("  Laisse-lui le temps, puis relance si besoin.\n")
+        else:
+            print("\n  ATTENTION : le MCU reste a %.1f degre et ne bouge pas."
+                  % lu)
+            print("  Il n'est donc pas en train d'appliquer la consigne.")
+            print("  A verifier, dans cet ordre :")
+            print("    - D7 relie a GND, et D8 aussi ;")
+            print("    - aucun autre programme ne parle au MCU"
+                  " (bras_main.py) ;")
+            print("    - le firmware est bien celui annonce par le ping"
+                  " ci-dessus.\n")
 
         print("\n  alimente le servo maintenant. Ctrl+C quand le palonnier"
               " est pose.\n")
