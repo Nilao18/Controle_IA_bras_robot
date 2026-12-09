@@ -77,7 +77,7 @@ COMMANDES
     ++ --     5 degres
     <nombre>  consigne absolue
     montage   aller a 90, le seul angle commun aux deux servos
-    balayage  aller-retour lent entre min et max, pour les regarder suivre
+    balayage  aller-retour entre min et max, pour les regarder suivre
     etat      rappeler consigne, angle lu et angle attendu du jumeau
     relache   couper le signal (le MCU relache apres 1,5 s)
     q         sortir
@@ -98,7 +98,12 @@ BROCHE_JUMEAU = "D2"        # BROCHE_JUMEAU du sketch
 AXE = 3                     # IDX_INCL
 
 MONTAGE = 90.0              # le seul angle ou les deux servos coincident
-PERIODE = 0.25              # bien sous les 1,5 s du watchdog
+# Periode de rafraichissement de la consigne. Elle ne sert qu'a nourrir le
+# watchdog de 1,5 s du firmware : la cible, elle, est memorisee. Inutile donc
+# de marteler le MCU - chaque appel coute une latence, et c'est elle qui
+# hachait le balayage de la premiere version. C'est aussi le delai d'attente
+# du clavier, mais une touche reveille la boucle sans attendre la fin.
+PERIODE = 0.5
 PAS_FIN, PAS_GROS = 1.0, 5.0
 REPOS = [90.0, 0.0, 0.0, 0.0, 90.0, 0.0]   # doit suivre REPOS[] du sketch
 
@@ -116,14 +121,49 @@ def _lecteur(q: "queue.Queue[str]") -> None:
     q.put("q")
 
 
+COUTS: list = []        # ms par envoi, pour mesurer au lieu de supposer
+
+
 def envoyer(m, pose) -> bool:
+    """Un seul appel RPC par envoi.
+
+    La pince ne bouge pas de tout ce banc : l'envoyer a chaque tour doublait
+    le trafic vers le MCU pour rien, et chaque appel coute une latence qui
+    n'est ni nulle ni reguliere. Elle est posee une fois au demarrage.
+    """
+    t = time.time()
     try:
         m.envoyer(pose[:5])
-        m.pince_deg(pose[5])
-        return True
     except Exception as e:
         print("  envoi refuse : %s" % e)
         return False
+    COUTS.append((time.time() - t) * 1000.0)
+    del COUTS[:-200]
+    return True
+
+
+def cout() -> str:
+    if not COUTS:
+        return "aucun envoi mesure"
+    return ("envoi %.1f ms en moyenne, %.1f au pire, sur %d"
+            % (sum(COUTS) / len(COUTS), max(COUTS), len(COUTS)))
+
+
+def alerter_watchdog() -> None:
+    """Un envoi tres lent expliquerait a lui seul lenteur ET saccade.
+
+    Si l'intervalle entre deux consignes depasse les 1,5 s du watchdog, le
+    firmware detache, puis rattache a l'envoi suivant - et chaque
+    rattachement rouvre 1,5 s de reprise bridee a 25 %. Le bras serait alors
+    lent en permanence et repartirait par secousses, sans que rien ne soit
+    casse. Autant le dire si la mesure s'en approche.
+    """
+    if COUTS and max(COUTS) > 500.0:
+        print("    un envoi a pris %.0f ms. Au-dela de 1,5 s le firmware"
+              " detache," % max(COUTS))
+        print("    puis rebride a 25 % a chaque rattachement : ce serait"
+              " lent et saccade")
+        print("    sans qu'aucun servo n'ait de probleme.")
 
 
 def attendre_arrivee(m, pose, visee: float) -> None:
@@ -165,25 +205,56 @@ def attendre_arrivee(m, pose, visee: float) -> None:
 
 
 def balayage(m, pose, bas: float, haut: float) -> None:
-    """Aller-retour lent, pour regarder les deux palonniers se suivre.
+    """Aller-retour, en laissant la rampe du firmware faire le trajet.
 
-    Lent a dessein : a cette vitesse un desaccord entre les deux servos
-    s'entend - ils forcent - avant de casser quoi que ce soit.
+    Une premiere version avancait la consigne de 1 degre toutes les 80 ms.
+    C'etait lent - 12 degres par seconde - et saccade, pour deux raisons qui
+    etaient les miennes et pas celles des servos.
+
+    D'abord chaque pas coutait deux appels RPC au MCU, dont la latence n'est
+    ni nulle ni reguliere : la cadence reelle etait plus basse que demandee,
+    et inegale.
+
+    Ensuite, et surtout, j'interpolais a la main un trajet que le firmware
+    sait faire. Sa rampe est faite pour une cible LOINTAINE : elle s'en
+    approche d'un mouvement continu, vitesse et acceleration bornees. Une
+    cible placee 1 degre devant la fait demarrer puis s'arreter a chaque
+    pas - la saccade, c'est exactement ca.
+
+    Donc : on envoie la destination, une fois, et on attend. La consigne est
+    seulement rafraichie pour nourrir le watchdog de 1,5 s.
     """
     depart = pose[AXE]
     print("  balayage %.0f -> %.0f -> %.0f deg, Ctrl+C pour arreter"
-          % (bas, haut, bas))
+          % (bas, haut, depart))
     try:
         for cible in (bas, haut, depart):
-            pas = PAS_FIN if cible >= pose[AXE] else -PAS_FIN
-            while abs(pose[AXE] - cible) > 0.01:
-                reste = cible - pose[AXE]
-                pose[AXE] += pas if abs(reste) > abs(pas) else reste
+            try:
+                avant = float(m.lire(AXE))
+            except Exception:
+                avant = pose[AXE]
+            pose[AXE] = cible
+            envoyer(m, pose)
+
+            t0, lu, fin = time.time(), avant, time.time() + 12.0
+            while time.time() < fin:
+                time.sleep(0.5)             # bien sous les 1,5 s du watchdog
                 envoyer(m, pose)
-                time.sleep(0.08)
+                try:
+                    lu = float(m.lire(AXE))
+                except Exception:
+                    break
+                if abs(lu - cible) <= 1.0:
+                    break
+
+            dt = time.time() - t0
+            print("    %.0f deg   parcouru %.0f deg en %.1f s   (~%.0f deg/s)"
+                  % (cible, abs(lu - avant), dt,
+                     abs(lu - avant) / dt if dt > 0.01 else 0.0))
     except KeyboardInterrupt:
-        print("\n  balayage interrompu a %.1f deg" % pose[AXE])
-    print("  balayage fini a %.1f deg" % pose[AXE])
+        print("\n  balayage interrompu, consigne %.1f deg" % pose[AXE])
+    print("  balayage fini a %.1f deg   (%s)" % (pose[AXE], cout()))
+    alerter_watchdog()
 
 
 def principal(a) -> int:
@@ -217,6 +288,10 @@ def principal(a) -> int:
     with BrasServo() as m:
         print("  ", m.ping())
         desarmer(m)
+        try:
+            m.pince_deg(pose[5])     # une seule fois : elle ne bouge plus
+        except Exception:
+            pass
         if not envoyer(m, pose):
             raise SystemExit("le MCU refuse la consigne")
         attendre_arrivee(m, pose, visee)
