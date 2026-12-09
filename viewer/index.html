@@ -119,6 +119,20 @@ table.geo tr:last-child td{border-bottom:none}
   #stage{height:62vh;min-height:320px}
   #rail{border-left:none;border-top:1px solid var(--line)}
 }
+/* Ecran portrait (GenioBoard, 1080x1920) : vue 3D en haut sur toute la
+   largeur ; dessous, les instruments sur deux colonnes a gauche et le retour
+   camera a droite. Le paysage et le format etroit ci-dessus sont inchanges. */
+@media (orientation:portrait) and (min-width:901px){
+  #app{grid-template-columns:1fr;grid-template-rows:55vh minmax(0,1fr)}
+  #stage{border-bottom:1px solid var(--line)}
+  #hud{top:auto;bottom:0}
+  #rail{border-left:none;display:grid;grid-template-columns:1fr 1fr;
+    align-content:start;align-items:start;gap:16px 18px;
+    padding-right:calc(16px + 432px)}
+  #rail>.sec:first-child{grid-row:span 2}
+  #vueCam{top:calc(55vh + 12px)!important;bottom:12px!important;right:12px!important;
+    width:420px!important;max-height:none!important}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
