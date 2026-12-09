@@ -78,6 +78,7 @@ COMMANDES
     <nombre>  consigne absolue
     montage   aller a 90, le seul angle commun aux deux servos
     balayage  aller-retour entre min et max, pour les regarder suivre
+    reecriture off|on   reecrire ou non une largeur inchangee
     cadence   mesurer la periode reelle de la boucle du firmware
     tenue     mesurer si le firmware tient vraiment un angle fige
     etat      rappeler consigne, angle lu et angle attendu du jumeau
@@ -305,20 +306,57 @@ def tenue(m, pose, duree: float = 3.0) -> None:
           % (len(vus), pose[AXE], bas, haut))
     print("    ecart %.3f deg = %.1f us d'impulsion" % (ecart, ecart * US_PAR_DEG))
     if ecart < 0.01:
-        print("    La consigne du firmware est FIGEE : l'impulsion est"
-              " constante.")
-        print("    Une vibration ne vient donc pas de la rampe. Restent"
-              " l'alimentation")
-        print("    - pas de condensateur reservoir pour l'instant - et les"
-              " deux servos")
-        print("    qui se poussent l'un l'autre. Debranche D2 : si la"
-              " vibration cesse,")
-        print("    c'est le couple, et c'est TRIM_US_JUMEAU qu'il faut"
-              " regler.")
+        print("    La consigne du firmware est FIGEE : la largeur demandee"
+              " est constante.")
+        print("    La vibration ne vient donc pas de la valeur envoyee."
+              " Reste a savoir")
+        print("    si c'est de la REECRIRE qui gene : 'reecriture off'.")
     else:
         print("    La consigne du firmware BOUGE : la rampe n'est pas stable"
               " a l'arret.")
         print("    C'est elle qu'il faut corriger, pas le cablage.")
+
+
+def reecriture(m, cmd: str) -> None:
+    """Reecrire ou non une largeur d'impulsion qui n'a pas change.
+
+    `tenue` a montre une consigne figee au centieme de degre : la largeur
+    demandee est constante, et la cause de la vibration n'est pas la valeur.
+    Reste le fait de la REECRIRE a chaque cycle. Selon l'implementation de
+    Servo, writeMicroseconds peut relancer la periode PWM en cours, et
+    produire une impulsion tronquee ou rallongee toutes les 20 ms - soit
+    exactement un tremblement a 50 Hz.
+
+    Trois issues, et elles se distinguent a l'oeil :
+
+        tient sans vibrer  -> c'etait la reecriture, et c'est regle ;
+        devient mou        -> cette implementation a besoin d'etre
+                              rafraichie ; il faudra rendre la periode
+                              exacte plutot que de cesser d'ecrire ;
+        tient et vibre     -> la cause est dans le servo - zone morte et jeu
+                              de pignons - et aucun code n'y changera rien.
+    """
+    mot = cmd.split()[-1].lower()
+    if mot in ("off", "non", "0"):
+        continu = False
+    elif mot in ("on", "oui", "1"):
+        continu = True
+    else:
+        print("  'reecriture off' pour n'ecrire que sur changement,"
+              " 'reecriture on' pour revenir")
+        return
+    try:
+        m.bridge.call("ecriture_continue", continu, timeout=2.0)
+    except Exception as e:
+        print("  le firmware ne connait pas cette methode : %s" % e)
+        print("  reflashe le sketch.")
+        return
+    print("  ecriture %s"
+          % ("a chaque cycle" if continu else "seulement sur changement"))
+    print("  Regarde les servos : s'ils tiennent sans vibrer, c'etait la"
+          " reecriture.")
+    print("  S'ils deviennent mous, Servo a besoin d'etre rafraichi -"
+          " dis-le moi.")
 
 
 def cadence(m, pose, duree: float = 4.0) -> None:
@@ -424,6 +462,10 @@ def principal(a) -> int:
             if cmd == "balayage":
                 actif = True
                 balayage(m, pose, bas, haut)
+                continue
+            if cmd.startswith("reecriture"):
+                actif = True
+                reecriture(m, cmd)
                 continue
             if cmd == "cadence":
                 actif = True

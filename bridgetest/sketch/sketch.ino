@@ -256,6 +256,29 @@ static unsigned long cycle_us = 0;
 static unsigned long cyc_n = 0, cyc_min = 0, cyc_max = 0, cyc_somme = 0;
 static unsigned long cor_n = 0, cor_min = 0, cor_max = 0, cor_somme = 0;
 
+/* Reecrire ou non une largeur qui n'a pas change.
+ *
+ * Les servos vibrent a l'arret alors que `courant` est fige au centieme de
+ * degre : la largeur demandee est donc constante, et la cause n'est pas la
+ * valeur mais peut-etre le fait de la REECRIRE. Selon l'implementation de
+ * Servo, writeMicroseconds peut relancer la periode PWM en cours : on
+ * obtiendrait alors une impulsion tronquee ou rallongee toutes les 20 ms,
+ * soit exactement un tremblement a 50 Hz.
+ *
+ * Par defaut on n'ecrit donc que sur changement. Si le servo continue de
+ * tenir sans vibrer, c'etait la reecriture. S'il devient mou, c'est que
+ * cette implementation a besoin d'etre rafraichie et il faudra plutot
+ * rendre la periode exacte. S'il tient et vibre toujours, la cause est dans
+ * le servo lui-meme - zone morte et jeu de pignons - et aucun code n'y
+ * changera rien.
+ *
+ * ecriture_continue() rebascule a chaud, pour comparer les deux sans
+ * reflasher.
+ */
+static bool ecriture_continue = false;
+static int dernier_us[NB_AXES];
+static int dernier_us_jumeau = -1;
+
 static float borne(int i, float v) {
   if (v < BUTEE_MIN[i]) return BUTEE_MIN[i];
   if (v > BUTEE_MAX[i]) return BUTEE_MAX[i];
@@ -269,7 +292,9 @@ static void attacher() {
     servo[i].attach(BROCHE[i], US_MIN[i], US_MAX[i]);
     vitesse[i] = 0.0f;              // on repart a l'arret, pas sur une
                                     // vitesse datant d'avant le relachement
+    dernier_us[i] = -1;             // rien d'ecrit encore sur cette broche
   }
+  dernier_us_jumeau = -1;
   servo_jumeau.attach(BROCHE_JUMEAU, US_MIN[IDX_INCL], US_MAX[IDX_INCL]);
   // les impulsions d'abord, la puissance ensuite - voir BROCHE_EN_CMD
   digitalWrite(BROCHE_EN_CMD, HIGH);
@@ -309,7 +334,10 @@ static void ecrire_jumeau(float angle_incl) {
   const int us = US_MIN[IDX_INCL]
                + (int)(f * (US_MAX[IDX_INCL] - US_MIN[IDX_INCL]) + 0.5f)
                + TRIM_US_JUMEAU;
-  servo_jumeau.writeMicroseconds(us);
+  if (ecriture_continue || us != dernier_us_jumeau) {
+    servo_jumeau.writeMicroseconds(us);
+    dernier_us_jumeau = us;
+  }
 }
 
 // --- methodes exposees au Linux -------------------------------------------
@@ -372,6 +400,17 @@ String cycles() {
        + String(" us  (PERIODE_MS=") + String(PERIODE_MS) + String(" ms)");
 }
 
+/* Rebascule la reecriture a chaud, pour comparer sans reflasher.
+ * Voir ecriture_continue. */
+bool regler_ecriture(bool continue_) {
+  ecriture_continue = continue_;
+  for (int i = 0; i < NB_AXES; i++) dernier_us[i] = -1;
+  dernier_us_jumeau = -1;           // une ecriture au prochain cycle
+  Monitor.println(continue_ ? "ecriture a chaque cycle"
+                            : "ecriture seulement sur changement");
+  return true;
+}
+
 bool cycles_raz() {
   cyc_n = 0; cyc_min = 0; cyc_max = 0; cyc_somme = 0;
   cor_n = 0; cor_min = 0; cor_max = 0; cor_somme = 0;
@@ -412,6 +451,7 @@ void setup() {
   Bridge.provide("prise", prise);
   Bridge.provide("ping", ping);
   Bridge.provide("cycles", cycles);
+  Bridge.provide("ecriture_continue", regler_ecriture);
   Bridge.provide("cycles_raz", cycles_raz);
 
   Monitor.println("sketch bras pret - rails coupes et servos detaches "
@@ -528,7 +568,11 @@ void loop() {
     if (courant[i] < BUTEE_MIN[i]) { courant[i] = BUTEE_MIN[i]; vitesse[i] = 0.0f; }
     if (courant[i] > BUTEE_MAX[i]) { courant[i] = BUTEE_MAX[i]; vitesse[i] = 0.0f; }
 
-    servo[i].writeMicroseconds(largeur(i, courant[i]));
+    const int us = largeur(i, courant[i]);
+    if (ecriture_continue || us != dernier_us[i]) {
+      servo[i].writeMicroseconds(us);
+      dernier_us[i] = us;
+    }
     if (i == IDX_INCL) ecrire_jumeau(courant[i]);
   }
 
