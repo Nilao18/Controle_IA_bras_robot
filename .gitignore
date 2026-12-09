@@ -10,6 +10,7 @@
 !fils_detection.py
 !calibrer_objectif.py
 !regler_servo.py
+!servos_zero.py
 !sonder_affichage.py
 !sonder_carte.py
 !capture_definitions.py
