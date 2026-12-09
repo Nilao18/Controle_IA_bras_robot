@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Banc des DEUX servos d'inclinaison du poignet, ensemble, sur leurs vraies
+broches.
+
+L'inclinaison du poignet porte deux servos montes face a face, parce qu'un
+seul etait trop faible. Ce script les amene a la consigne voulue et les y
+tient, pour verifier avant montage qu'ils tirent bien dans le meme sens
+mecanique - et pas l'un contre l'autre, ce qui casserait le poignet.
+
+    python3 inclinaison_duo.py                # consigne 0
+    python3 inclinaison_duo.py --angle 90     # le point de montage, voir plus bas
+    python3 inclinaison_duo.py --min 60 --max 120   # bride la course
+
+CABLAGE
+
+    servo inclinaison 1  signal -> D9      l'axe 3 du firmware
+    servo inclinaison 2  signal -> D2      le jumeau
+    les deux +                  -> alimentation 5,0 V, via le fusible
+    les deux -                  -> alimentation ET une broche GND de l'UNO Q
+
+    D7 -> GND       sinon le firmware reste verrouille en ARRET
+    D8 -> GND       sinon il croit la pince en prise
+
+Ce sont les broches reelles de la carte de puissance, pas une broche de banc :
+le firmware pilote deja les deux, et c'est lui qui applique le miroir. Le
+script ne commande donc qu'un seul axe, l'inclinaison, et le second servo
+suit. On teste ainsi exactement ce qui tournera sur le bras monte.
+
+LE MIROIR, ET LE POINT DE MONTAGE
+
+Le firmware ecrit sur le jumeau l'angle complementaire :
+
+    angle_jumeau = 180 - angle_inclinaison
+
+C'est ce qu'exige un montage face a face : vus de l'exterieur, les deux
+servos tournent en sens oppose pour que le joint, lui, aille dans un seul
+sens. La somme des deux largeurs d'impulsion reste donc constante, 3000 us.
+
+D'ou une consequence a ne pas rater : A LA CONSIGNE 0, LE JUMEAU EST A 180
+DEGRES, pas a 0. Les palonniers ne peuvent pas etre poses tous les deux a 0.
+
+    La seule consigne ou les deux servos sont au MEME angle mecanique est 90.
+    C'est la, et nulle part ailleurs, qu'il faut poser les deux palonniers si
+    on les veut symetriques - puis monter le joint dans cette position.
+
+Si les palonniers ont ete poses a 0 au banc un par un, celui du jumeau est a
+reprendre : lance ce script avec --angle 90 et repose-le.
+
+LE FUSIBLE EST LE TEMOIN
+
+Deux servos a vide qui bougent ensemble tirent quelques centaines de
+milliamperes. S'ils se battent, les deux calent en meme temps et le courant
+part a plusieurs amperes : le fusible fond. C'est le resultat du test, pas une
+panne. Ne le remplace pas par un calibre plus gros pour "voir si ca passe" -
+ce qui lacherait ensuite serait le pignon de sortie, ou le poignet.
+
+CE QUE LE SCRIPT NE PEUT PAS VOIR
+
+Le MCU ne renvoie que l'angle de l'axe 3. Le jumeau n'a ni cible ni retour
+propre : son angle est calcule a l'ecriture. Le script affiche donc la valeur
+qu'il DEVRAIT avoir, et ne peut pas confirmer qu'il l'a. Celui qui verifie,
+c'est toi, en regardant les deux palonniers.
+
+DEROULEMENT
+
+    1. cavaliers D7 et D8 a la masse ;
+    2. les deux servos branches, D9 et D2, PAS encore alimentes ;
+    3. lancer le script - la consigne est etablie avant la puissance ;
+    4. alimenter : les deux rejoignent la consigne ;
+    5. verifier a la main, SERVOS DEMONTES, qu'ils vont dans le meme sens
+       mecanique - 'balayage' fait l'aller-retour pour ca ;
+    6. seulement ensuite, monter le joint.
+
+COMMANDES
+
+    +  -      1 degre
+    ++ --     5 degres
+    <nombre>  consigne absolue
+    montage   aller a 90, le seul angle commun aux deux servos
+    balayage  aller-retour lent entre min et max, pour les regarder suivre
+    etat      rappeler consigne, angle lu et angle attendu du jumeau
+    relache   couper le signal (le MCU relache apres 1,5 s)
+    q         sortir
+"""
+
+from __future__ import annotations
+
+import argparse
+import queue
+import sys
+import threading
+import time
+
+from servos_zero import desarmer      # meme verrou d'arret a lever
+
+BROCHE_INCL = "D9"          # BROCHE[3] du sketch
+BROCHE_JUMEAU = "D2"        # BROCHE_JUMEAU du sketch
+AXE = 3                     # IDX_INCL
+
+MONTAGE = 90.0              # le seul angle ou les deux servos coincident
+PERIODE = 0.25              # bien sous les 1,5 s du watchdog
+PAS_FIN, PAS_GROS = 1.0, 5.0
+REPOS = [90.0, 0.0, 0.0, 0.0, 90.0, 0.0]   # doit suivre REPOS[] du sketch
+
+
+def miroir(angle: float) -> float:
+    """L'angle du jumeau, tel que le firmware l'ecrit. Voir ecrire_jumeau()."""
+    return 180.0 - angle
+
+
+def _lecteur(q: "queue.Queue[str]") -> None:
+    """stdin dans un fil a part : la consigne doit continuer de partir
+    pendant qu'on attend une touche, sinon le watchdog relache."""
+    for ligne in sys.stdin:
+        q.put(ligne.strip())
+    q.put("q")
+
+
+def envoyer(m, pose) -> bool:
+    try:
+        m.envoyer(pose[:5])
+        m.pince_deg(pose[5])
+        return True
+    except Exception as e:
+        print("  envoi refuse : %s" % e)
+        return False
+
+
+def attendre_arrivee(m, pose, visee: float) -> None:
+    """Attend que l'axe 3 rejoigne la consigne, au lieu d'un delai fixe.
+
+    Apres chaque attachement le firmware bride vitesse et acceleration a
+    25 % pendant 1,5 s : le trajet depuis la pose de repos prend plusieurs
+    secondes, et une lecture trop tot crierait a l'erreur sur un mouvement
+    parfaitement normal.
+    """
+    lu, bouge = float("nan"), False
+    fin = time.time() + 6.0
+    while time.time() < fin:
+        envoyer(m, pose)
+        time.sleep(PERIODE)
+        try:
+            v = float(m.lire(AXE))
+        except Exception:
+            return
+        if not (v != v) and abs(v - lu) > 0.05:
+            bouge = True
+        lu = v
+        if abs(lu - visee) <= 1.0:
+            break
+
+    if abs(lu - visee) <= 1.0:
+        print("  l'axe 3 tient %.1f deg   ->  %s %.1f   %s %.1f"
+              % (lu, BROCHE_INCL, lu, BROCHE_JUMEAU, miroir(lu)))
+    elif bouge:
+        print("\n  l'axe 3 est a %.1f deg et bouge encore vers %.1f."
+              % (lu, visee))
+        print("  Laisse-lui le temps.\n")
+    else:
+        print("\n  ATTENTION : l'axe 3 reste a %.1f deg et ne bouge pas." % lu)
+        print("  A verifier, dans cet ordre :")
+        print("    - D7 relie a GND, et D8 aussi ;")
+        print("    - les servos alimentes, masses communes avec l'UNO Q ;")
+        print("    - aucun autre programme ne parle au MCU (bras_main.py).\n")
+
+
+def balayage(m, pose, bas: float, haut: float) -> None:
+    """Aller-retour lent, pour regarder les deux palonniers se suivre.
+
+    Lent a dessein : a cette vitesse un desaccord entre les deux servos
+    s'entend - ils forcent - avant de casser quoi que ce soit.
+    """
+    depart = pose[AXE]
+    print("  balayage %.0f -> %.0f -> %.0f deg, Ctrl+C pour arreter"
+          % (bas, haut, bas))
+    try:
+        for cible in (bas, haut, depart):
+            pas = PAS_FIN if cible >= pose[AXE] else -PAS_FIN
+            while abs(pose[AXE] - cible) > 0.01:
+                reste = cible - pose[AXE]
+                pose[AXE] += pas if abs(reste) > abs(pas) else reste
+                envoyer(m, pose)
+                time.sleep(0.08)
+    except KeyboardInterrupt:
+        print("\n  balayage interrompu a %.1f deg" % pose[AXE])
+    print("  balayage fini a %.1f deg" % pose[AXE])
+
+
+def principal(a) -> int:
+    from bras_servo import BrasServo
+
+    bas = max(0.0, min(180.0, float(a.min)))
+    haut = max(0.0, min(180.0, float(a.max)))
+    if haut < bas:
+        bas, haut = haut, bas
+    visee = max(bas, min(haut, float(a.angle)))
+
+    print("banc des deux servos d'inclinaison\n")
+    print("  inclinaison 1  ->  %s" % BROCHE_INCL)
+    print("  inclinaison 2  ->  %s     le jumeau, en miroir" % BROCHE_JUMEAU)
+    print("  les deux +     ->  alimentation 5,0 V, via le fusible")
+    print("  les deux -     ->  alimentation ET une broche GND de l'UNO Q")
+    print("  D7, D8         ->  GND")
+    print("\n  consigne %.1f deg   ->  %s %.1f   %s %.1f"
+          % (visee, BROCHE_INCL, visee, BROCHE_JUMEAU, miroir(visee)))
+    if abs(visee - MONTAGE) > 0.01:
+        print("  (les deux servos ne sont au meme angle qu'a %.0f deg :"
+              " --angle %.0f)" % (MONTAGE, MONTAGE))
+    print("  course bridee a [%.0f, %.0f] deg\n" % (bas, haut))
+
+    pose = list(REPOS)
+    pose[AXE] = visee
+
+    q: "queue.Queue[str]" = queue.Queue()
+    threading.Thread(target=_lecteur, args=(q,), daemon=True).start()
+
+    with BrasServo() as m:
+        print("  ", m.ping())
+        desarmer(m)
+        if not envoyer(m, pose):
+            raise SystemExit("le MCU refuse la consigne")
+        attendre_arrivee(m, pose, visee)
+
+        print("\n  alimente les deux servos maintenant.")
+        print("  'balayage' pour les regarder suivre, 'q' pour sortir.\n")
+
+        actif = True
+        while True:
+            if actif:
+                envoyer(m, pose)
+            try:
+                cmd = q.get(timeout=PERIODE)
+            except queue.Empty:
+                continue
+
+            if cmd in ("q", "quit"):
+                break
+            if cmd == "":
+                continue
+            if cmd == "relache":
+                actif = False
+                try:
+                    m.relacher()
+                except Exception:
+                    pass
+                print("  signal coupe - une consigne pour reprendre")
+                continue
+            if cmd == "balayage":
+                actif = True
+                balayage(m, pose, bas, haut)
+                continue
+            if cmd == "etat":
+                try:
+                    lu = "%.1f" % float(m.lire(AXE))
+                except Exception:
+                    lu = "?"
+                print("  consigne %.1f   lu %s   %s attendu a %.1f"
+                      % (pose[AXE], lu, BROCHE_JUMEAU, miroir(pose[AXE])))
+                continue
+
+            if cmd == "montage":
+                nouveau = MONTAGE
+            else:
+                d = {"+": PAS_FIN, "-": -PAS_FIN,
+                     "++": PAS_GROS, "--": -PAS_GROS}.get(cmd)
+                if d is not None:
+                    nouveau = pose[AXE] + d
+                else:
+                    try:
+                        nouveau = float(cmd.replace(",", "."))
+                    except ValueError:
+                        print("  commande inconnue - voir l'entete du script")
+                        continue
+
+            serre = max(bas, min(haut, nouveau))
+            if abs(serre - nouveau) > 0.01:
+                print("  %.1f hors de la course bridee [%.0f, %.0f]"
+                      % (nouveau, bas, haut))
+            pose[AXE] = serre
+            actif = True
+            print("  consigne %.1f deg   ->  %s %.1f   %s %.1f"
+                  % (serre, BROCHE_INCL, serre, BROCHE_JUMEAU, miroir(serre)))
+
+    print("\nrelache. Coupe l'alimentation avant de demonter.")
+    return 0
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(
+        description="pilote ensemble les deux servos d'inclinaison du poignet")
+    p.add_argument("--angle", type=float, default=0.0,
+                   help="consigne de depart, 0 a 180 (defaut 0 ;"
+                        " 90 est le seul angle commun aux deux servos)")
+    p.add_argument("--min", type=float, default=0.0,
+                   help="borne basse de la course autorisee (defaut 0)")
+    p.add_argument("--max", type=float, default=180.0,
+                   help="borne haute de la course autorisee (defaut 180)")
+    sys.exit(principal(p.parse_args()))

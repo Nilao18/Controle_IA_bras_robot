@@ -11,6 +11,7 @@
 !calibrer_objectif.py
 !regler_servo.py
 !servos_zero.py
+!inclinaison_duo.py
 !sonder_affichage.py
 !sonder_carte.py
 !capture_definitions.py
