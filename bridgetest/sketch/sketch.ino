@@ -237,6 +237,25 @@ static int relache_vus = 0;                // periodes sans contact d'affilee
 static unsigned long dernier_ordre = 0;
 static unsigned long dernier_cycle = 0;
 
+/* Mesure de la cadence reelle de la boucle.
+ *
+ * PERIODE_MS ne garantit rien : `dernier_cycle = t` cale le prochain cycle
+ * sur l'instant courant, donc la periode vaut AU MOINS 20 ms, et davantage
+ * des que loop() est appelee plus rarement ou que son corps traine. Or T est
+ * code en dur a 0,020 s dans la rampe : si la vraie periode est plus longue,
+ * tous les axes avancent moins vite que V_MAX ne le promet, et les trames
+ * envoyees aux servos arrivent a intervalle irregulier - de quoi faire tiquer
+ * un servo a l'arret, largeur d'impulsion constante ou non.
+ *
+ * On mesure donc deux choses distinctes : l'INTERVALLE entre deux cycles
+ * executes, qui est la periode de trame vue par les servos, et la DUREE du
+ * corps de la boucle. Un intervalle long avec un corps court dit que loop()
+ * n'est pas appelee assez souvent ; les deux longs disent que c'est le corps.
+ */
+static unsigned long cycle_us = 0;
+static unsigned long cyc_n = 0, cyc_min = 0, cyc_max = 0, cyc_somme = 0;
+static unsigned long cor_n = 0, cor_min = 0, cor_max = 0, cor_somme = 0;
+
 static float borne(int i, float v) {
   if (v < BUTEE_MIN[i]) return BUTEE_MIN[i];
   if (v > BUTEE_MAX[i]) return BUTEE_MAX[i];
@@ -340,6 +359,26 @@ bool rearmer() {
   return true;
 }
 
+/* Cadence mesuree, pour savoir au lieu de supposer. Voir cycle_us. */
+String cycles() {
+  if (cyc_n == 0) return String("aucun cycle mesure");
+  return String("cycles ") + String(cyc_n)
+       + String("  intervalle min ") + String(cyc_min)
+       + String(" moy ") + String(cyc_somme / cyc_n)
+       + String(" max ") + String(cyc_max)
+       + String(" us  corps min ") + String(cor_min)
+       + String(" moy ") + String(cor_n ? cor_somme / cor_n : 0)
+       + String(" max ") + String(cor_max)
+       + String(" us  (PERIODE_MS=") + String(PERIODE_MS) + String(" ms)");
+}
+
+bool cycles_raz() {
+  cyc_n = 0; cyc_min = 0; cyc_max = 0; cyc_somme = 0;
+  cor_n = 0; cor_min = 0; cor_max = 0; cor_somme = 0;
+  cycle_us = 0;
+  return true;
+}
+
 String ping() {
   return String("bras 5 axes + pince, ") + String(NB_AXES + 1)
        + String(" servos (inclinaison doublee), pret");
@@ -372,6 +411,8 @@ void setup() {
   Bridge.provide("en_arret", en_arret);
   Bridge.provide("prise", prise);
   Bridge.provide("ping", ping);
+  Bridge.provide("cycles", cycles);
+  Bridge.provide("cycles_raz", cycles_raz);
 
   Monitor.println("sketch bras pret - rails coupes et servos detaches "
                   "tant qu'aucun ordre n'arrive");
@@ -381,6 +422,16 @@ void loop() {
   const unsigned long t = millis();
   if (t - dernier_cycle < PERIODE_MS) return;
   dernier_cycle = t;
+
+  const unsigned long u_entree = micros();
+  if (cycle_us != 0) {
+    const unsigned long dt = u_entree - cycle_us;
+    if (cyc_n == 0 || dt < cyc_min) cyc_min = dt;
+    if (dt > cyc_max) cyc_max = dt;
+    cyc_somme += dt;
+    cyc_n++;
+  }
+  cycle_us = u_entree;
 
   /* Le bouton d'arret est lu AVANT tout le reste, et meme quand les servos
    * sont detaches : son etat doit suivre le contact a tout instant, sans quoi
@@ -480,4 +531,12 @@ void loop() {
     servo[i].writeMicroseconds(largeur(i, courant[i]));
     if (i == IDX_INCL) ecrire_jumeau(courant[i]);
   }
+
+  // duree du corps, sortie normale seulement : les retours anticipes ne
+  // tournent que bras arrete ou detache, ou l'on ne mesure rien.
+  const unsigned long duree = micros() - u_entree;
+  if (cor_n == 0 || duree < cor_min) cor_min = duree;
+  if (duree > cor_max) cor_max = duree;
+  cor_somme += duree;
+  cor_n++;
 }

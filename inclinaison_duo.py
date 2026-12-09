@@ -78,6 +78,7 @@ COMMANDES
     <nombre>  consigne absolue
     montage   aller a 90, le seul angle commun aux deux servos
     balayage  aller-retour entre min et max, pour les regarder suivre
+    cadence   mesurer la periode reelle de la boucle du firmware
     tenue     mesurer si le firmware tient vraiment un angle fige
     etat      rappeler consigne, angle lu et angle attendu du jumeau
     relache   couper le signal (le MCU relache apres 1,5 s)
@@ -320,6 +321,43 @@ def tenue(m, pose, duree: float = 3.0) -> None:
         print("    C'est elle qu'il faut corriger, pas le cablage.")
 
 
+def cadence(m, pose, duree: float = 4.0) -> None:
+    """La boucle du firmware tient-elle vraiment ses 20 ms ?
+
+    PERIODE_MS ne garantit qu'un minimum : `dernier_cycle = t` cale le
+    prochain cycle sur l'instant courant. Si loop() est appelee plus
+    rarement, ou si son corps traine, la periode s'allonge - et T, code en
+    dur a 0,020 s dans la rampe, devient faux. Tous les axes avancent alors
+    moins vite que V_MAX ne le promet, et les trames arrivent aux servos a
+    intervalle irregulier.
+
+    C'est la piste ouverte par la mesure du balayage : ~163 deg/s pour un
+    V_MAX de 250, soit 0,65 - ce que donnerait une periode de 31 ms au lieu
+    de 20. A confirmer ici, ou a ecarter.
+    """
+    try:
+        m.bridge.call("cycles_raz", timeout=2.0)
+    except Exception as e:
+        print("  le firmware ne connait pas 'cycles' : %s" % e)
+        print("  reflashe le sketch, l'instrumentation vient d'etre ajoutee.")
+        return
+
+    print("  mesure de la cadence sur %.0f s..." % duree)
+    fin = time.time() + duree
+    while time.time() < fin:
+        envoyer(m, pose)            # cycles complets, et watchdog nourri
+        time.sleep(0.25)
+    try:
+        print("    " + str(m.bridge.call("cycles", timeout=2.0)))
+    except Exception as e:
+        print("  lecture refusee : %s" % e)
+        return
+    print("    Un intervalle proche de 20000 us : la rampe dit vrai.")
+    print("    Un intervalle plus long, corps court : loop() n'est pas"
+          " appelee assez souvent.")
+    print("    Les deux longs : c'est le corps de la boucle qui traine.")
+
+
 def principal(a) -> int:
     from bras_servo import BrasServo
 
@@ -386,6 +424,10 @@ def principal(a) -> int:
             if cmd == "balayage":
                 actif = True
                 balayage(m, pose, bas, haut)
+                continue
+            if cmd == "cadence":
+                actif = True
+                cadence(m, pose)
                 continue
             if cmd == "tenue":
                 actif = True
