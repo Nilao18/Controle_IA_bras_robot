@@ -167,6 +167,42 @@ chromium --kiosk http://localhost:8080
 retour caméra de disputer l'écran au navigateur. **Zéro ligne de code à
 écrire** pour la première mise en route.
 
+### Le navigateur coûte-t-il trop cher ? — à mesurer, pas à débattre
+
+C'est la question ouverte de ce portage, et Quentin l'a posée d'emblée. Sur
+l'UNO Q le navigateur tournait sur son PC : son coût n'a jamais pesé sur la
+carte. Ici il tournerait sur la carte, à côté de MediaPipe.
+
+Deux raisons de penser que c'est moins grave que l'intuition le dit :
+Chromium compose sur le **GPU Mali** tandis que MediaPipe infère sur le
+**CPU** — ils ne se disputent pas la même ressource, contrairement à notre
+fenêtre OpenCV qui est entièrement CPU. Et le JPEG que la page décode à
+chaque image ne fait que 400 px de large (`vue_largeur`), pas 640.
+
+**La mesure qui tranche**, deux minutes :
+
+```
+python3 bras_main.py --serveur --sans-ecran      # noter img/s, navigateur ferme
+# puis ouvrir chromium --kiosk http://localhost:8080 et renoter img/s
+```
+
+Si `img/s` ne bouge pas ou perd une image ou deux, le débat est clos.
+
+**L'échelle de repli, dans l'ordre du moins cher au plus cher** — ne descendre
+d'un cran que si la mesure l'exige :
+
+1. **Alléger ce que la page reçoit** : `--reglage periode_vue_s=0.08` publie
+   deux fois moins souvent, `--reglage vue_largeur=320` envoie un JPEG plus
+   petit. Les deux sont des réglages, aucune ligne de code.
+2. **Un navigateur plus léger que Chromium** : un kiosque WebKit — `cog`,
+   `wpe`, ou `epiphany-browser` — pour la même page, sans l'appareil de
+   Chromium autour.
+3. **Redessiner le simulateur en natif** dans la fenêtre OpenCV, qui existe
+   déjà et coûte 20 à 35 ms. Mais il faut reporter tout le rendu du bras,
+   aujourd'hui en HTML et JavaScript (`viewer/index.html`), vers Python : des
+   jours de travail et un second rendu à maintenir ensuite. **Dernier
+   recours**, et seulement si les deux premiers crans ont échoué.
+
 ### Dans l'ordre
 
 1. **Flasher Ubuntu** (voir §3).
