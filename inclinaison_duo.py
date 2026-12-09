@@ -78,6 +78,7 @@ COMMANDES
     <nombre>  consigne absolue
     montage   aller a 90, le seul angle commun aux deux servos
     balayage  aller-retour entre min et max, pour les regarder suivre
+    tenue     mesurer si le firmware tient vraiment un angle fige
     etat      rappeler consigne, angle lu et angle attendu du jumeau
     relache   couper le signal (le MCU relache apres 1,5 s)
     q         sortir
@@ -257,6 +258,68 @@ def balayage(m, pose, bas: float, haut: float) -> None:
     alerter_watchdog()
 
 
+US_PAR_DEG = (2500.0 - 500.0) / 180.0   # US_MAX - US_MIN du sketch
+
+
+def tenue(m, pose, duree: float = 3.0) -> None:
+    """Le MCU bouge-t-il sa propre consigne quand l'axe est cense tenir ?
+
+    `lire` renvoie `courant[i]`, c'est-a-dire l'angle exact dont le firmware
+    derive la largeur d'impulsion. S'il est fige, les servos recoivent une
+    impulsion constante et une vibration ne peut alors venir que de
+    l'electrique ou du mecanique - alimentation sans reservoir, ou les deux
+    servos qui se poussent l'un l'autre. S'il bouge, meme d'un dixieme de
+    degre, c'est la rampe qui oscille : un dixieme de degre vaut 11 us, ce
+    qu'un servo voit tres bien.
+
+    Separer les deux est tout l'objet de cette mesure. Sans elle on ne
+    pourrait que supposer.
+    """
+    print("  mesure de la tenue sur %.0f s, ne touche a rien..." % duree)
+    # Seuls set_angles et set_pince rafraichissent le watchdog du firmware,
+    # pas get_angle : une mesure de plus de 1,5 s sans renvoyer la consigne
+    # ferait detacher les servos en plein milieu, et on mesurerait le
+    # relachement plutot que la tenue.
+    vus, fin = [], time.time() + duree
+    prochain_envoi = 0.0
+    while True:
+        maintenant = time.time()
+        if maintenant >= fin:
+            break
+        if maintenant >= prochain_envoi:
+            envoyer(m, pose)
+            prochain_envoi = maintenant + 0.5
+        try:
+            vus.append(float(m.lire(AXE)))
+        except Exception as e:
+            print("  lecture refusee : %s" % e)
+            return
+        time.sleep(0.02)            # ~50 lectures par seconde, sans noyer le pont
+    if not vus:
+        return
+
+    bas, haut = min(vus), max(vus)
+    ecart = haut - bas
+    print("    %d lectures   consigne %.2f   lu de %.2f a %.2f"
+          % (len(vus), pose[AXE], bas, haut))
+    print("    ecart %.3f deg = %.1f us d'impulsion" % (ecart, ecart * US_PAR_DEG))
+    if ecart < 0.01:
+        print("    La consigne du firmware est FIGEE : l'impulsion est"
+              " constante.")
+        print("    Une vibration ne vient donc pas de la rampe. Restent"
+              " l'alimentation")
+        print("    - pas de condensateur reservoir pour l'instant - et les"
+              " deux servos")
+        print("    qui se poussent l'un l'autre. Debranche D2 : si la"
+              " vibration cesse,")
+        print("    c'est le couple, et c'est TRIM_US_JUMEAU qu'il faut"
+              " regler.")
+    else:
+        print("    La consigne du firmware BOUGE : la rampe n'est pas stable"
+              " a l'arret.")
+        print("    C'est elle qu'il faut corriger, pas le cablage.")
+
+
 def principal(a) -> int:
     from bras_servo import BrasServo
 
@@ -323,6 +386,10 @@ def principal(a) -> int:
             if cmd == "balayage":
                 actif = True
                 balayage(m, pose, bas, haut)
+                continue
+            if cmd == "tenue":
+                actif = True
+                tenue(m, pose)
                 continue
             if cmd == "etat":
                 try:
