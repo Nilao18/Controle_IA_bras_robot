@@ -15,6 +15,9 @@
 !reprise-genioboard.md
 !capture_definitions.py
 !installer_bureau.sh
+!installer_bureau_genio.sh
+!genio_lanceur.py
+!genio_vue.py
 !mise_au_point.py
 !damier_calibration.pdf
 !damier_ecran.png
