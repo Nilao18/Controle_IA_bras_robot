@@ -11,6 +11,7 @@
 !calibrer_objectif.py
 !regler_servo.py
 !sonder_affichage.py
+!sonder_carte.py
 !capture_definitions.py
 !installer_bureau.sh
 !mise_au_point.py
