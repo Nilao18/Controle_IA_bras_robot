@@ -58,12 +58,14 @@ class _Etat:
         self.jpeg = None          # derniere image camera annotee
         self.mesures = {}         # x, y, distance, R, Z, pince
         self.reglages = {}        # molettes posees depuis la page
+        self.disposition = "auto" # page : "portrait", "paysage" ou "auto"
 
     def lire(self) -> dict:
         with self.verrou:
             return {"servos": list(self.servos), "ouverture": self.ouverture,
                     "source": self.source, "mesures": dict(self.mesures),
                     "reglages": dict(self.reglages),
+                    "disposition": self.disposition,
                     "numero": self.numero,
                     "age": round(time.time() - self.horodatage, 2)}
 
@@ -79,6 +81,7 @@ class _Etat:
             return {"servos": list(self.servos), "ouverture": self.ouverture,
                     "source": self.source, "mesures": dict(self.mesures),
                     "reglages": dict(self.reglages),
+                    "disposition": self.disposition,
                     "numero": self.numero,
                     "age": round(time.time() - self.horodatage, 2)}
 
@@ -228,12 +231,16 @@ class Visualiseur:
     def poser_reglages(d):
         _etat.regler(d)
 
-    def __init__(self, port: int = 8080, racine: str = RACINE):
+    def __init__(self, port: int = 8080, racine: str = RACINE,
+                 disposition: str = "auto"):
         if not os.path.isdir(racine):
             raise FileNotFoundError(
                 f"dossier {racine} introuvable - il doit contenir index.html, "
                 "geometry.js, collide.js et three.min.js")
         _Handler.racine = racine
+        # Disposition de la page : "portrait", "paysage", ou "auto" pour
+        # suivre l'orientation de l'ecran qui l'affiche.
+        _etat.disposition = disposition
         self.port = port
         self.serveur: Optional[ThreadingHTTPServer] = None
         self.fil: Optional[threading.Thread] = None

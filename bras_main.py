@@ -2566,7 +2566,7 @@ def principal(args) -> int:
     visu = None
     if args.serveur:
         from bras_viewer import Visualiseur
-        visu = Visualiseur(port=args.port)
+        visu = Visualiseur(port=args.port, disposition=args.disposition)
         visu.demarrer()
     if ecran is None and visu is None:
         print("aucun retour visuel : ni HDMI, ni serveur (--serveur)")
@@ -3036,6 +3036,16 @@ if __name__ == "__main__":
     p.add_argument("--device", type=int, default=-1,
                    help="numero /dev/videoN ; -1 pour chercher automatiquement")
     p.add_argument("--port", type=int, default=8080)
+    dispo = p.add_mutually_exclusive_group()
+    dispo.add_argument("--portrait", dest="disposition", action="store_const",
+                       const="portrait",
+                       help="page du simulateur disposee pour un ecran en "
+                            "portrait (vue 3D en haut, instruments dessous)")
+    dispo.add_argument("--paysage", dest="disposition", action="store_const",
+                       const="paysage",
+                       help="page du simulateur disposee pour un ecran en "
+                            "paysage (instruments a droite)")
+    p.set_defaults(disposition="auto")
     p.add_argument("--flip", choices=("aucune", "verticale", "horizontale", "180"),
                    default=None, help="orientation de l'image")
     p.add_argument("--deprojection", action="store_true",
