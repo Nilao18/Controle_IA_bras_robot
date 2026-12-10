@@ -454,7 +454,7 @@ bool regler_ecriture(bool continue_) {
  * rien n'est reecrit et l'on observe bien le train d'impulsions laisse a
  * lui-meme. Prevoir un timeout genereux cote Linux.
  */
-String mesurer_impulsion(int nombre) {
+String mesurer_scrutation(int nombre) {
   if (nombre < 5) nombre = 5;
   if (nombre > 400) nombre = 400;
   pinMode(BROCHE_MESURE, INPUT);
@@ -501,10 +501,11 @@ String mesurer_impulsion(int nombre) {
   }
 
   if (n == 0)
-    return String("aucune impulsion vue sur D") + String(BROCHE_MESURE)
+    return String("scrutation : aucune impulsion vue sur D")
+         + String(BROCHE_MESURE)
          + String(" - cavalier absent, ou servos detaches");
 
-  String r = String("D") + String(BROCHE_MESURE)
+  String r = String("scrutation D") + String(BROCHE_MESURE)
            + String(" : ") + String(n) + String(" impulsions")
            + String("  largeur min ") + String(l_min)
            + String(" moy ") + String(l_som / (unsigned long)n)
@@ -516,6 +517,100 @@ String mesurer_impulsion(int nombre) {
           + String(" max ") + String(p_max) + String(" us");
   return r + String("  (un digitalRead = ") + String(cout_ns)
            + String(" ns, resolution de la mesure)");
+}
+
+/* La meme mesure, mais horodatee par interruption.
+ *
+ * La scrutation ci-dessus s'est revelee trop grossiere pour conclure : un
+ * digitalRead coute 4,9 us sur cette carte, et la boucle en fait un de plus
+ * un micros() et une comparaison a chaque tour, si bien qu'un front n'est vu
+ * qu'a une dizaine de microsecondes pres - sur chaque front. Mesure faite :
+ * 47 us de dispersion de largeur, mais aussi 36 us sur la PERIODE, dont la
+ * valeur vraie est stable au quartz pres. Les deux chiffres etaient donc du
+ * bruit d'instrument, et le verdict qu'ils suggeraient n'avait aucune valeur.
+ *
+ * Ici l'horodatage est pris a l'ENTREE de l'ISR, avant le digitalRead qui ne
+ * sert qu'a savoir de quel front il s'agit. La latence d'interruption est de
+ * l'ordre de la microseconde et surtout bien plus reguliere qu'un tour de
+ * boucle.
+ *
+ * ET SURTOUT : la periode sert d'etalon. Elle est cadencee par un timer,
+ * donc sa dispersion mesuree EST le plancher de bruit de l'instrument. On
+ * compare la dispersion de largeur a celle-la, et non a un seuil choisi
+ * d'avance. Si les deux se valent, on ne mesure que l'instrument ; si la
+ * largeur disperse bien davantage, l'impulsion tremble pour de vrai.
+ */
+#define MESURE_MAX 300
+static volatile unsigned long m_largeur[MESURE_MAX];
+static volatile unsigned long m_periode[MESURE_MAX];
+static volatile unsigned long m_montee = 0;
+static volatile int m_n = 0, m_np = 0;
+static volatile bool m_actif = false;
+
+static void isr_mesure() {
+  const unsigned long u = micros();        // avant tout le reste
+  if (!m_actif) return;
+  if (digitalRead(BROCHE_MESURE) == HIGH) {
+    if (m_montee != 0 && m_np < MESURE_MAX) m_periode[m_np++] = u - m_montee;
+    m_montee = u;
+  } else if (m_montee != 0 && m_n < MESURE_MAX) {
+    m_largeur[m_n++] = u - m_montee;
+  }
+}
+
+static void bornes(volatile unsigned long *v, int n, unsigned long *mn,
+                   unsigned long *mx, unsigned long *moy) {
+  unsigned long a = 0xFFFFFFFFUL, b = 0, som = 0;
+  int bons = 0;
+  for (int k = 0; k < n; k++) {
+    const unsigned long x = v[k];
+    if (x < 200 || x > 100000) continue;   // front parasite
+    if (x < a) a = x;
+    if (x > b) b = x;
+    som += x;
+    bons++;
+  }
+  *mn = bons ? a : 0;
+  *mx = b;
+  *moy = bons ? som / (unsigned long)bons : 0;
+}
+
+String mesurer_impulsion(int nombre) {
+  if (nombre < 5) nombre = 5;
+  if (nombre > MESURE_MAX) nombre = MESURE_MAX;
+  pinMode(BROCHE_MESURE, INPUT);
+
+  m_n = 0; m_np = 0; m_montee = 0; m_actif = true;
+  attachInterrupt(digitalPinToInterrupt(BROCHE_MESURE), isr_mesure, CHANGE);
+
+  const unsigned long debut = millis();
+  while (m_n < nombre && millis() - debut < 8000) { /* l'ISR travaille */ }
+
+  detachInterrupt(digitalPinToInterrupt(BROCHE_MESURE));
+  m_actif = false;
+  const int n = m_n, np = m_np;
+
+  if (n == 0)
+    return String("interruption : aucun front sur D") + String(BROCHE_MESURE)
+         + String(" - cavalier absent, servos detaches,")
+         + String(" ou interruption non disponible sur cette broche");
+
+  unsigned long l_mn, l_mx, l_moy, p_mn = 0, p_mx = 0, p_moy = 0;
+  bornes(m_largeur, n, &l_mn, &l_mx, &l_moy);
+  if (np > 0) bornes(m_periode, np, &p_mn, &p_mx, &p_moy);
+
+  String r = String("interruption D") + String(BROCHE_MESURE)
+           + String(" : ") + String(n) + String(" impulsions")
+           + String("  largeur min ") + String(l_mn)
+           + String(" moy ") + String(l_moy)
+           + String(" max ") + String(l_mx)
+           + String(" us  ecart ") + String(l_mx - l_mn) + String(" us");
+  if (np > 0)
+    r = r + String("  periode min ") + String(p_mn)
+          + String(" moy ") + String(p_moy)
+          + String(" max ") + String(p_mx)
+          + String(" us  ecart ") + String(p_mx - p_mn) + String(" us");
+  return r;
 }
 
 /* Regle le facteur global de vitesse. Voir facteur_vitesse. */
@@ -571,6 +666,7 @@ void setup() {
   Bridge.provide("ecriture_continue", regler_ecriture);
   Bridge.provide("facteur_vitesse", regler_vitesse);
   Bridge.provide("mesurer_impulsion", mesurer_impulsion);
+  Bridge.provide("mesurer_scrutation", mesurer_scrutation);
   Bridge.provide("cycles_raz", cycles_raz);
 
   Monitor.println("sketch bras pret - rails coupes et servos detaches "

@@ -368,21 +368,20 @@ def us_pour(angle: float) -> float:
 def impulsion(m, pose, cmd: str) -> None:
     """Mesure ce que la broche EMET, et non ce que la rampe demande.
 
-    Tout le reste de l'instrumentation mesure l'intention du firmware.
-    Entre cette intention et le servo il reste la bibliotheque Servo et son
-    portage Zephyr : si elle regenere l'impulsion par logiciel, une
-    interruption tombant au mauvais moment allonge ou tronque le creneau de
-    quelques dizaines de microsecondes - plusieurs dixiemes de degre - a
-    largeur demandee rigoureusement constante.
-
     CABLAGE : un cavalier de la sortie a observer vers D12. D9 pour le servo
-    d'inclinaison, D2 pour son jumeau.
+    d'inclinaison, D2 pour son jumeau. A faire a 45 degres et non a 90 : au
+    neutre les deux sorties valent 1500 us et seraient indiscernables, tandis
+    qu'a 45 degres D9 doit donner 1000 us et D2 son miroir, 2000.
 
-    A faire a 45 degres plutot qu'a 90 : les deux sorties valent 1500 us au
-    neutre et seraient alors indiscernables, tandis qu'a 45 degres D9 doit
-    donner 1000 us et D2 son miroir, 2000. La mesure dit donc aussi quelle
-    broche est au bout du cavalier - et confirme le miroir electriquement,
-    pas seulement a l'oeil.
+    LE JUGEMENT SE FAIT CONTRE UN ETALON, pas contre un seuil choisi
+    d'avance. La periode de trame est cadencee par un timer : sa valeur vraie
+    est stable au quartz pres, donc la dispersion qu'on en MESURE est le
+    plancher de bruit de l'instrument. On y compare la dispersion de largeur.
+
+    C'est la lecon de la premiere version, qui scrutait la broche en boucle :
+    elle annoncait 47 us de dispersion de largeur - et 36 us sur la periode.
+    Les deux etaient du bruit, et le verdict "l'impulsion tremble" n'avait
+    aucune valeur. Un digitalRead coute 4,9 us sur cette carte.
     """
     mots = cmd.split()[1:]
     try:
@@ -399,50 +398,83 @@ def impulsion(m, pose, cmd: str) -> None:
         print("  ATTENTION : a cet angle les deux sorties sont"
               " indiscernables.")
         print("  Tape 45 avant de mesurer, puis relance 'impulsion'.")
-    print("  mesure de %d impulsions, quelques secondes..." % n)
+    print("  mesure de %d impulsions, horodatees par interruption..." % n)
 
     envoyer(m, pose)                # servos attaches et emettant
-    try:
-        r = str(m.bridge.call("mesurer_impulsion", n, timeout=20.0))
-    except Exception as e:
-        print("  le firmware ne connait pas 'mesurer_impulsion' : %s" % e)
-        print("  reflashe le sketch, la mesure vient d'etre ajoutee.")
+    r = _mesurer(m, "mesurer_impulsion", n)
+    if r is None:
         return
+    if "aucun front" in r:
+        print("    " + r)
+        print("    Repli sur la scrutation, moins fine mais sans"
+              " interruption...")
+        r = _mesurer(m, "mesurer_scrutation", n)
+        if r is None:
+            return
     print("    " + r)
     envoyer(m, pose)                # le watchdog, apres une mesure bloquante
 
-    if "aucune impulsion" in r:
-        print("    Verifie le cavalier vers D12, et que les servos sont"
-              " bien alimentes.")
+    if "aucun" in r or "aucune" in r:
+        print("    Verifie le cavalier vers D12, et renvoie une consigne"
+              " (tape 45) avant de relancer.")
         return
 
     moy = _nombre_apres(r, "moy")
-    ecart = _nombre_apres(r, "ecart")
     if moy is not None:
         quelle = "D9" if abs(moy - direct) <= abs(moy - reflet) else "D2"
         attendu = direct if quelle == "D9" else reflet
-        print("    Largeur conforme a %s (%.0f us attendus, %.0f mesures,"
-              " ecart %.0f)." % (quelle, attendu, moy, abs(moy - attendu)))
-    if ecart is not None:
-        print("    Dispersion %.0f us = %.2f deg de tremblement."
-              % (ecart, ecart / US_PAR_DEG))
-        if ecart <= ZONE_MORTE_US:
-            print("    C'est SOUS la zone morte du servo (%.0f us) : une"
-                  " dispersion pareille" % ZONE_MORTE_US)
-            print("    ne peut pas le faire bouger. L'impulsion emise est"
-                  " donc hors de cause,")
-            print("    et il ne reste que le servo lui-meme.")
-        elif ecart <= 3.0 * ZONE_MORTE_US:
-            print("    C'est au-dessus de la zone morte (%.0f us) sans etre"
-                  " enorme." % ZONE_MORTE_US)
-            print("    Contributeur possible, pas forcement la cause"
-                  " principale - dis-le moi.")
-        else:
-            print("    C'EST BEAUCOUP. L'impulsion emise bouge alors que la"
-                  " consigne est figee :")
-            print("    la generation d'impulsion est en cause, et le"
-                  " correctif est de notre cote")
-            print("    - ecrire le creneau a la main sur un timer materiel.")
+        print("    Largeur conforme a %s : %.0f us attendus, %.0f mesures,"
+              " ecart %.0f." % (quelle, attendu, moy, abs(moy - attendu)))
+
+    e_l, e_p = _ecarts(r)
+    if e_l is None:
+        return
+    print("    Dispersion de largeur %.0f us = %.2f deg."
+          % (e_l, e_l / US_PAR_DEG))
+    if e_p is None:
+        print("    Pas de periode mesuree : sans cet etalon je ne peux pas"
+              " juger. Relance.")
+        return
+    print("    Plancher de bruit, mesure sur la periode : %.0f us." % e_p)
+
+    if e_l <= max(e_p * 1.5, ZONE_MORTE_US):
+        print("    La largeur ne disperse pas plus que l'etalon :"
+              " L'IMPULSION EMISE EST PROPRE.")
+        print("    La vibration ne vient donc pas de la generation"
+              " d'impulsion.")
+        print("    Il ne reste que le servo lui-meme - et tes neufs"
+              " trancheront.")
+    else:
+        print("    La largeur disperse %.1f fois plus que l'etalon."
+              % (e_l / max(1.0, e_p)))
+        print("    L'impulsion emise tremble alors que la consigne est"
+              " figee : la generation")
+        print("    d'impulsion est en cause, et le correctif est de mon cote"
+              " - ecrire le")
+        print("    creneau a la main sur un timer materiel.")
+
+
+def _mesurer(m, methode: str, n: int):
+    try:
+        return str(m.bridge.call(methode, n, timeout=20.0))
+    except Exception as e:
+        print("  le firmware ne connait pas '%s' : %s" % (methode, e))
+        print("  reflashe le sketch.")
+        return None
+
+
+def _ecarts(texte: str):
+    """Les deux 'ecart' de la chaine : largeur d'abord, periode ensuite."""
+    morceaux = texte.replace(":", " ").split()
+    trouves = []
+    for i, x in enumerate(morceaux):
+        if x == "ecart" and i + 1 < len(morceaux):
+            try:
+                trouves.append(float(morceaux[i + 1]))
+            except ValueError:
+                pass
+    return (trouves[0] if trouves else None,
+            trouves[1] if len(trouves) > 1 else None)
 
 
 def _nombre_apres(texte: str, mot: str):
