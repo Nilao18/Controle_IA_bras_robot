@@ -28,9 +28,24 @@ from typing import Optional, Sequence
 try:
     from arduino.router_bridge import Bridge, RpcError
 except ImportError as exc:  # pragma: no cover
+    # Neuf fois sur dix le paquet est installe et c'est le venv qui n'est pas
+    # charge - un shell neuf, et le prompt sans (hand_env). L'ancien message
+    # proposait de reinstaller, ce qui envoyait chercher au mauvais endroit.
+    # On distingue donc les deux cas au lieu de supposer.
+    import os
+    import sys
+
+    _venv = os.path.expanduser("~/hand_env")
+    _dedans = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+    if os.path.isdir(_venv) and not _dedans:
+        raise SystemExit(
+            "l'environnement n'est pas charge dans ce shell"
+            " - le prompt n'affiche pas (hand_env).\n"
+            "  source ~/hand_env/bin/activate"
+        ) from exc
     raise SystemExit(
-        "paquet arduino-router-bridge absent.\n"
-        "  source ~/hand_env/bin/activate && uv pip install arduino-router-bridge"
+        "paquet arduino-router-bridge absent de cet environnement.\n"
+        "  uv pip install arduino-router-bridge"
     ) from exc
 
 NOMS = ("base", "epaule", "coude", "inclinaison", "rotation", "pince")
