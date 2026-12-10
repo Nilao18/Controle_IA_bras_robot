@@ -275,6 +275,21 @@ static unsigned long cor_n = 0, cor_min = 0, cor_max = 0, cor_somme = 0;
  * ecriture_continue() rebascule a chaud, pour comparer les deux sans
  * reflasher.
  */
+/* Facteur global de vitesse, 0,05 a 1,00.
+ *
+ * V_MAX et A_MAX sont les valeurs de service. Pour REGARDER un mouvement -
+ * verifier que deux servos d'un meme joint vont bien dans le meme sens, ou
+ * approcher une butee sans la percuter - il faut pouvoir tout ralentir sans
+ * toucher a ces tables.
+ *
+ * Il agit sur la rampe, pas sur la cible : le mouvement reste donc un seul
+ * trajet continu, simplement plus lent. C'est le seul moyen d'etre a la fois
+ * lent ET fluide. Ralentir en avancant la consigne par petits pas depuis le
+ * Linux ne marche pas : la rampe, six fois plus rapide, rattrape chaque
+ * cible intermediaire et s'arrete entre deux envois - ce qui saccade.
+ */
+static float facteur_vitesse = 1.0f;
+
 static bool ecriture_continue = false;
 static int dernier_us[NB_AXES];
 static int dernier_us_jumeau = -1;
@@ -411,6 +426,16 @@ bool regler_ecriture(bool continue_) {
   return true;
 }
 
+/* Regle le facteur global de vitesse. Voir facteur_vitesse. */
+bool regler_vitesse(float f) {
+  if (f < 0.05f) f = 0.05f;         // en dessous, la rampe n'avance plus
+  if (f > 1.00f) f = 1.00f;         // au-dessus, on sortirait des tables
+  facteur_vitesse = f;
+  Monitor.println(String("facteur de vitesse ") + String((int)(f * 100.0f))
+                  + String(" %"));
+  return true;
+}
+
 bool cycles_raz() {
   cyc_n = 0; cyc_min = 0; cyc_max = 0; cyc_somme = 0;
   cor_n = 0; cor_min = 0; cor_max = 0; cor_somme = 0;
@@ -452,6 +477,7 @@ void setup() {
   Bridge.provide("ping", ping);
   Bridge.provide("cycles", cycles);
   Bridge.provide("ecriture_continue", regler_ecriture);
+  Bridge.provide("facteur_vitesse", regler_vitesse);
   Bridge.provide("cycles_raz", cycles_raz);
 
   Monitor.println("sketch bras pret - rails coupes et servos detaches "
@@ -518,10 +544,12 @@ void loop() {
     relache_vus = 0;
   }
 
-  float k = 1.0f;                               // bridage de reprise
+  // Les deux bridages se CUMULENT : une reprise reste douce meme si le
+  // facteur est deja bas, et un facteur bas reste respecte apres la reprise.
+  float k = facteur_vitesse;
   if (reprise != 0) {
     if (t - reprise > REPRISE_LENTE_MS) reprise = 0;
-    else k = REPRISE_FACTEUR;
+    else k *= REPRISE_FACTEUR;
   }
 
   for (int i = 0; i < NB_AXES; i++) {

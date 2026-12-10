@@ -77,7 +77,10 @@ COMMANDES
     ++ --     5 degres
     <nombre>  consigne absolue
     montage   aller a 90, le seul angle commun aux deux servos
-    balayage  aller-retour entre min et max, pour les regarder suivre
+    balayage [passes] [deg/s]
+              aller-retours lents entre min et max, pour les regarder
+              suivre ; par defaut 3 passes a 40 deg/s, 'balayage 5 20'
+              pour cinq aller-retours a 20 deg/s
     reecriture off|on   reecrire ou non une largeur inchangee
     cadence   mesurer la periode reelle de la boucle du firmware
     tenue     mesurer si le firmware tient vraiment un angle fige
@@ -108,6 +111,9 @@ MONTAGE = 90.0              # le seul angle ou les deux servos coincident
 # du clavier, mais une touche reveille la boucle sans attendre la fin.
 PERIODE = 0.5
 PAS_FIN, PAS_GROS = 1.0, 5.0
+V_MAX_INCL = 250.0          # doit suivre V_MAX[IDX_INCL] du sketch, en deg/s
+PASSES = 3                  # aller-retours par balayage, si rien n'est dit
+VITESSE = 40.0              # deg/s du balayage, si rien n'est dit
 REPOS = [90.0, 0.0, 0.0, 0.0, 90.0, 0.0]   # doit suivre REPOS[] du sketch
 
 
@@ -207,57 +213,87 @@ def attendre_arrivee(m, pose, visee: float) -> None:
         print("    - aucun autre programme ne parle au MCU (bras_main.py).\n")
 
 
-def balayage(m, pose, bas: float, haut: float) -> None:
-    """Aller-retour, en laissant la rampe du firmware faire le trajet.
+def balayage(m, pose, bas: float, haut: float,
+             passes: int = 3, degres_s: float = 40.0) -> None:
+    """Aller-retour lent, repete, pour REGARDER les deux servos.
 
-    Une premiere version avancait la consigne de 1 degre toutes les 80 ms.
-    C'etait lent - 12 degres par seconde - et saccade, pour deux raisons qui
-    etaient les miennes et pas celles des servos.
+    Deux choses a obtenir en meme temps : lent, et fluide.
 
-    D'abord chaque pas coutait deux appels RPC au MCU, dont la latence n'est
-    ni nulle ni reguliere : la cadence reelle etait plus basse que demandee,
-    et inegale.
+    Lent ne s'obtient pas en avancant la consigne par petits pas depuis ici.
+    La rampe du firmware va a V_MAX, six fois plus vite : elle rattrape
+    chaque cible intermediaire et s'arrete entre deux envois, ce qui donne
+    exactement la saccade de la premiere version de ce balayage. Le levier
+    est donc dans le firmware - facteur_vitesse - qui ralentit la RAMPE et
+    laisse le mouvement etre un seul trajet continu.
 
-    Ensuite, et surtout, j'interpolais a la main un trajet que le firmware
-    sait faire. Sa rampe est faite pour une cible LOINTAINE : elle s'en
-    approche d'un mouvement continu, vitesse et acceleration bornees. Une
-    cible placee 1 degre devant la fait demarrer puis s'arreter a chaque
-    pas - la saccade, c'est exactement ca.
-
-    Donc : on envoie la destination, une fois, et on attend. La consigne est
-    seulement rafraichie pour nourrir le watchdog de 1,5 s.
+    Le facteur est remis a 1 en sortant, y compris sur Ctrl+C : on ne laisse
+    pas le MCU bride derriere soi.
     """
-    depart = pose[AXE]
-    print("  balayage %.0f -> %.0f -> %.0f deg, Ctrl+C pour arreter"
-          % (bas, haut, depart))
+    facteur = max(0.05, min(1.0, degres_s / V_MAX_INCL))
+    reel = facteur * V_MAX_INCL
     try:
-        for cible in (bas, haut, depart):
-            try:
-                avant = float(m.lire(AXE))
-            except Exception:
-                avant = pose[AXE]
-            pose[AXE] = cible
-            envoyer(m, pose)
+        m.bridge.call("facteur_vitesse", facteur, timeout=2.0)
+    except Exception as e:
+        print("  le firmware ne connait pas 'facteur_vitesse' : %s" % e)
+        print("  reflashe le sketch, le facteur vient d'etre ajoute.")
+        return
 
-            t0, lu, fin = time.time(), avant, time.time() + 12.0
-            while time.time() < fin:
-                time.sleep(0.5)             # bien sous les 1,5 s du watchdog
-                envoyer(m, pose)
-                try:
-                    lu = float(m.lire(AXE))
-                except Exception:
-                    break
-                if abs(lu - cible) <= 1.0:
-                    break
+    depart = pose[AXE]
+    print("  balayage : %d aller-retours %.0f <-> %.0f deg a ~%.0f deg/s"
+          % (passes, bas, haut, reel))
+    if abs(reel - degres_s) > 1.0:
+        print("  (%.0f deg/s demandes, borne a %.0f : le facteur va de 5"
+              " a 100 %% de %.0f)" % (degres_s, reel, V_MAX_INCL))
+    print("  Ctrl+C pour arreter.")
 
-            dt = time.time() - t0
-            print("    %.0f deg   parcouru %.0f deg en %.1f s   (~%.0f deg/s)"
-                  % (cible, abs(lu - avant), dt,
-                     abs(lu - avant) / dt if dt > 0.01 else 0.0))
+    try:
+        for n in range(1, passes + 1):
+            for cible in (bas, haut):
+                aller(m, pose, cible, reel, "%d/%d" % (n, passes))
+        aller(m, pose, depart, reel, "retour")
     except KeyboardInterrupt:
         print("\n  balayage interrompu, consigne %.1f deg" % pose[AXE])
+    finally:
+        try:
+            m.bridge.call("facteur_vitesse", 1.0, timeout=2.0)
+            print("  vitesse rendue a 100 %")
+        except Exception:
+            print("  ATTENTION : le facteur de vitesse n'a pas pu etre"
+                  " remis a 1.")
     print("  balayage fini a %.1f deg   (%s)" % (pose[AXE], cout()))
     alerter_watchdog()
+
+
+def aller(m, pose, cible: float, degres_s: float, etiquette: str) -> None:
+    """Envoie une destination et attend l'arrivee, en nourrissant le watchdog.
+
+    Le delai d'attente suit la distance et la vitesse reelle : a 20 deg/s un
+    trajet de 180 deg demande neuf secondes, et un plafond fixe de douze
+    secondes crierait a l'echec sur un balayage lent parfaitement normal.
+    """
+    try:
+        avant = float(m.lire(AXE))
+    except Exception:
+        avant = pose[AXE]
+    pose[AXE] = cible
+    envoyer(m, pose)
+
+    marge = 2.0 + abs(cible - avant) / max(1.0, degres_s) * 2.0
+    t0, lu, fin = time.time(), avant, time.time() + marge
+    while time.time() < fin:
+        time.sleep(0.4)                 # bien sous les 1,5 s du watchdog
+        envoyer(m, pose)
+        try:
+            lu = float(m.lire(AXE))
+        except Exception:
+            break
+        if abs(lu - cible) <= 1.0:
+            break
+
+    dt = time.time() - t0
+    print("    %-7s %5.0f deg   parcouru %3.0f deg en %4.1f s   (~%3.0f deg/s)"
+          % (etiquette, cible, abs(lu - avant), dt,
+             abs(lu - avant) / dt if dt > 0.01 else 0.0))
 
 
 US_PAR_DEG = (2500.0 - 500.0) / 180.0   # US_MAX - US_MIN du sketch
@@ -459,9 +495,17 @@ def principal(a) -> int:
                     pass
                 print("  signal coupe - une consigne pour reprendre")
                 continue
-            if cmd == "balayage":
+            if cmd.split()[0] == "balayage":
                 actif = True
-                balayage(m, pose, bas, haut)
+                mots = cmd.split()[1:]
+                try:
+                    n = int(mots[0]) if len(mots) > 0 else a.passes
+                    v = float(mots[1]) if len(mots) > 1 else a.vitesse
+                except ValueError:
+                    print("  'balayage [passes] [deg/s]', par exemple"
+                          " 'balayage 5 20'")
+                    continue
+                balayage(m, pose, bas, haut, max(1, n), v)
                 continue
             if cmd.startswith("reecriture"):
                 actif = True
@@ -521,4 +565,9 @@ if __name__ == "__main__":
                    help="borne basse de la course autorisee (defaut 0)")
     p.add_argument("--max", type=float, default=180.0,
                    help="borne haute de la course autorisee (defaut 180)")
+    p.add_argument("--passes", type=int, default=PASSES,
+                   help="aller-retours par balayage (defaut %d)" % PASSES)
+    p.add_argument("--vitesse", type=float, default=VITESSE,
+                   help="vitesse du balayage en deg/s, 12 a 250"
+                        " (defaut %.0f)" % VITESSE)
     sys.exit(principal(p.parse_args()))
