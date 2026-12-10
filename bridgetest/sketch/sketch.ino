@@ -290,6 +290,12 @@ static unsigned long cor_n = 0, cor_min = 0, cor_max = 0, cor_somme = 0;
  */
 static float facteur_vitesse = 1.0f;
 
+/* Broche de mesure d'impulsion. Libre : les sorties servo sont D2 D3 D5 D6
+ * D9 D10 D11, EN_CMD est sur D4, l'arret sur D7 et la prise sur D8. On y
+ * amene au cavalier la sortie servo a observer. */
+static const int BROCHE_MESURE = 12;
+static const unsigned long PATIENCE_US = 40000;   // 2 periodes de trame
+
 static bool ecriture_continue = false;
 static int dernier_us[NB_AXES];
 static int dernier_us_jumeau = -1;
@@ -426,6 +432,92 @@ bool regler_ecriture(bool continue_) {
   return true;
 }
 
+/* Ce que la broche EMET, par opposition a ce que la rampe demande.
+ *
+ * Tout le reste de l'instrumentation mesure l'intention du firmware :
+ * `courant[i]`, la largeur calculee, la cadence de la boucle. Entre cette
+ * intention et le servo il reste la bibliotheque Servo et son portage
+ * Zephyr, dont nous ne savons rien de premiere main. Si elle regenere
+ * l'impulsion par logiciel, une interruption tombant au mauvais moment
+ * allonge ou tronque le creneau de quelques dizaines de microsecondes -
+ * plusieurs dixiemes de degre - a largeur demandee rigoureusement
+ * constante. C'est la derniere explication possible d'une vibration a
+ * l'arret, et la seule qui serait de notre cote.
+ *
+ * Methode de test_d2 : digitalRead et micros(), sans dependre d'un pulseIn
+ * dont la presence n'est pas garantie ici. On renvoie min, moyenne et max de
+ * la largeur ET de la periode, plus le cout d'un digitalRead - c'est la
+ * resolution de l'instrument, et sans elle un ecart mesure ne voudrait rien
+ * dire.
+ *
+ * Bloquant, quelques secondes : loop() ne tourne pas pendant ce temps, donc
+ * rien n'est reecrit et l'on observe bien le train d'impulsions laisse a
+ * lui-meme. Prevoir un timeout genereux cote Linux.
+ */
+String mesurer_impulsion(int nombre) {
+  if (nombre < 5) nombre = 5;
+  if (nombre > 400) nombre = 400;
+  pinMode(BROCHE_MESURE, INPUT);
+
+  // Resolution de l'instrument : duree d'un digitalRead, en ns.
+  const unsigned long r0 = micros();
+  for (int k = 0; k < 1000; k++) (void)digitalRead(BROCHE_MESURE);
+  const unsigned long cout_ns = micros() - r0;   // us/1000 lectures = ns/lecture
+
+  unsigned long l_min = 0xFFFFFFFFUL, l_max = 0, l_som = 0;
+  unsigned long p_min = 0xFFFFFFFFUL, p_max = 0, p_som = 0;
+  unsigned long precedent = 0;
+  int n = 0, p_n = 0;
+  const unsigned long debut = millis();
+
+  while (n < nombre && millis() - debut < 8000) {
+    unsigned long g = micros();
+    while (digitalRead(BROCHE_MESURE) == HIGH)      // se placer a l'etat bas
+      if (micros() - g > PATIENCE_US) break;
+    g = micros();
+    while (digitalRead(BROCHE_MESURE) == LOW)       // front montant
+      if (micros() - g > PATIENCE_US) break;
+    const unsigned long t0 = micros();
+    while (digitalRead(BROCHE_MESURE) == HIGH)      // front descendant
+      if (micros() - t0 > PATIENCE_US) break;
+    const unsigned long l = micros() - t0;
+
+    if (l < 200 || l > 3000) continue;              // pas une impulsion servo
+    if (l < l_min) l_min = l;
+    if (l > l_max) l_max = l;
+    l_som += l;
+    n++;
+
+    if (precedent != 0) {
+      const unsigned long p = t0 - precedent;
+      if (p > 2000 && p < 100000) {                 // une trame plausible
+        if (p < p_min) p_min = p;
+        if (p > p_max) p_max = p;
+        p_som += p;
+        p_n++;
+      }
+    }
+    precedent = t0;
+  }
+
+  if (n == 0)
+    return String("aucune impulsion vue sur D") + String(BROCHE_MESURE)
+         + String(" - cavalier absent, ou servos detaches");
+
+  String r = String("D") + String(BROCHE_MESURE)
+           + String(" : ") + String(n) + String(" impulsions")
+           + String("  largeur min ") + String(l_min)
+           + String(" moy ") + String(l_som / (unsigned long)n)
+           + String(" max ") + String(l_max)
+           + String(" us  ecart ") + String(l_max - l_min) + String(" us");
+  if (p_n > 0)
+    r = r + String("  periode min ") + String(p_min)
+          + String(" moy ") + String(p_som / (unsigned long)p_n)
+          + String(" max ") + String(p_max) + String(" us");
+  return r + String("  (un digitalRead = ") + String(cout_ns)
+           + String(" ns, resolution de la mesure)");
+}
+
 /* Regle le facteur global de vitesse. Voir facteur_vitesse. */
 bool regler_vitesse(float f) {
   if (f < 0.05f) f = 0.05f;         // en dessous, la rampe n'avance plus
@@ -478,6 +570,7 @@ void setup() {
   Bridge.provide("cycles", cycles);
   Bridge.provide("ecriture_continue", regler_ecriture);
   Bridge.provide("facteur_vitesse", regler_vitesse);
+  Bridge.provide("mesurer_impulsion", mesurer_impulsion);
   Bridge.provide("cycles_raz", cycles_raz);
 
   Monitor.println("sketch bras pret - rails coupes et servos detaches "
