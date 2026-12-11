@@ -17,8 +17,10 @@ ecran.
   /usr/bin/python3 genio_vue.py --url http://localhost:8080/ --plein-ecran
 """
 import argparse
+import socket
 import sys
 import time
+from urllib.parse import urlparse
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -28,6 +30,24 @@ from gi.repository import GLib, Gtk, WebKit  # noqa: E402
 # Le serveur demarre avec bras_main.py, quelques secondes apres cette
 # fenetre : tant qu'il ne repond pas, on reessaie a ce rythme.
 REESSAI_MS = 700
+
+# Ecran d'attente, affiche des l'ouverture : bras_main.py met ~15 s a
+# demarrer (MediaPipe, camera) avant que son serveur reponde, et un ecran
+# blanc ressemble a une panne. Memes couleurs que la page, clair ou sombre.
+ATTENTE = """<!doctype html><meta charset="utf-8"><style>
+:root{--bg:#eceef0;--fg:#16191c;--dim:#5d666e}
+@media (prefers-color-scheme:dark){:root{--bg:#14181a;--fg:#e7ecee;--dim:#9aa5ac}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
+ font-family:"IBM Plex Sans",system-ui,sans-serif;display:grid;place-items:center}
+div{text-align:center}
+h1{font-weight:600;font-size:34px;margin:0 0 14px}
+p{color:var(--dim);font-size:18px;margin:6px 0;font-family:"IBM Plex Mono",monospace}
+</style><div><h1>Démarrage…</h1>
+<p>chargement de MediaPipe et de la caméra</p>
+<p id="t">0 s</p></div>
+<script>var t0=Date.now();setInterval(function(){
+document.getElementById("t").textContent=Math.round((Date.now()-t0)/1000)+" s"},500)
+</script>"""
 
 
 def journal(texte):
@@ -75,7 +95,24 @@ class Vue(Gtk.Application):
             fen.fullscreen()
         fen.present()
         self.vue = vue
-        vue.load_uri(self.url)
+        # L'ecran d'attente d'abord ; la page seulement quand son serveur
+        # accepte les connexions (simple essai de connexion, sans la page).
+        vue.load_html(ATTENTE, None)
+        if self._sonder():                     # pas encore pret
+            GLib.timeout_add(REESSAI_MS, self._sonder)
+
+    def _sonder(self):
+        """Vrai (et page lancee) des que le serveur accepte une connexion ;
+        sinon faux, et GLib nous rappelle."""
+        u = urlparse(self.url)
+        try:
+            socket.create_connection((u.hostname, u.port or 80),
+                                     timeout=0.3).close()
+        except OSError:
+            return True                        # rappeler
+        journal("serveur pret, chargement de la page")
+        self.vue.load_uri(self.url)
+        return False
 
     def _echec(self, vue, evenement, uri, erreur):
         self.echoue = True
@@ -94,6 +131,7 @@ class Vue(Gtk.Application):
         if evenement == WebKit.LoadEvent.STARTED:
             self.echoue = False
         elif evenement == WebKit.LoadEvent.FINISHED and not self.echoue \
+                and (vue.get_uri() or "").startswith(self.url) \
                 and self.derniere_erreur != "__chargee__":
             self.derniere_erreur = "__chargee__"
             journal(f"page chargee : {vue.get_uri()}")
