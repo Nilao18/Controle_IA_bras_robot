@@ -17,6 +17,7 @@ Touches : Echap ferme, F11 bascule le plein ecran.
 """
 import argparse
 import sys
+import time
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -26,6 +27,10 @@ from gi.repository import GLib, Gtk, WebKit  # noqa: E402
 # Le serveur demarre avec bras_main.py, quelques secondes apres cette
 # fenetre : tant qu'il ne repond pas, on reessaie a ce rythme.
 REESSAI_MS = 700
+
+
+def journal(texte):
+    print(time.strftime("%H:%M:%S"), texte, flush=True)
 
 
 class Vue(Gtk.Application):
@@ -44,6 +49,10 @@ class Vue(Gtk.Application):
         reglages.set_hardware_acceleration_policy(
             WebKit.HardwareAccelerationPolicy.ALWAYS)
         vue.connect("load-failed", self._echec)
+        vue.connect("load-changed", self._etape)
+        vue.connect("web-process-terminated", self._plantage)
+        self.derniere_erreur = None
+        self.echoue = False
         fen.set_child(vue)
 
         touches = Gtk.EventControllerKey()
@@ -57,9 +66,33 @@ class Vue(Gtk.Application):
         vue.load_uri(self.url)
 
     def _echec(self, vue, evenement, uri, erreur):
-        # Serveur pas encore la : pas de page d'erreur, on reessaie.
+        self.echoue = True
+        # Serveur pas encore la : pas de page d'erreur, on reessaie. Chaque
+        # raison nouvelle va au journal (~/bras_genio_vue.log), une fois.
+        if erreur.message != self.derniere_erreur:
+            self.derniere_erreur = erreur.message
+            journal(f"chargement de {uri} impossible : {erreur.message}"
+                    " (on reessaie)")
         GLib.timeout_add(REESSAI_MS, self._recharger)
         return True
+
+    def _etape(self, vue, evenement):
+        # FINISHED arrive aussi apres un echec : seul un chargement sans
+        # echec compte.
+        if evenement == WebKit.LoadEvent.STARTED:
+            self.echoue = False
+        elif evenement == WebKit.LoadEvent.FINISHED and not self.echoue \
+                and self.derniere_erreur != "__chargee__":
+            self.derniere_erreur = "__chargee__"
+            journal(f"page chargee : {vue.get_uri()}")
+
+    def _plantage(self, vue, raison):
+        # Le processus de page de WebKit est mort (pilote graphique, bac a
+        # sable...) : sans ce message, on ne voit qu'un ecran blanc.
+        journal(f"processus de page de WebKit arrete : {raison.value_nick}"
+                " (on recharge)")
+        self.derniere_erreur = None
+        GLib.timeout_add(REESSAI_MS, self._recharger)
 
     def _recharger(self):
         self.vue.load_uri(self.url)
@@ -83,6 +116,10 @@ def main():
     p.add_argument("--url", default="http://localhost:8080/")
     p.add_argument("--plein-ecran", action="store_true")
     a = p.parse_args()
+    import os
+    journal("simulateur : " + a.url + (" plein ecran" if a.plein_ecran else "")
+            + " | LD_LIBRARY_PATH=" + os.environ.get("LD_LIBRARY_PATH", "-")
+            + " | coeurs " + ",".join(map(str, sorted(os.sched_getaffinity(0)))))
     return Vue(a.url, a.plein_ecran).run([sys.argv[0]])
 
 
