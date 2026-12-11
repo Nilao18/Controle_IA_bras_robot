@@ -181,7 +181,10 @@ static const float REPRISE_FACTEUR = 0.25f;
  * qui vibre ne doit pas autoriser la pince a resserrer par intermittence.
  */
 static const int BROCHE_PRISE = 8;
-static const int PRISE_RELACHE_PERIODES = 3;   // 60 ms a 50 Hz
+/* Duree de relachement a confirmer, en MILLISECONDES et non en periodes :
+ * la periode de boucle vient de passer de 20 a 5 ms, et un compte de
+ * periodes aurait silencieusement divise ce delai par quatre. */
+static const unsigned long PRISE_RELACHE_MS = 60;
 
 /* Sens du jumeau. VRAI = monte face au premier, donc commande inversee :
  * 1500 - delta quand l'autre recoit 1500 + delta.
@@ -212,8 +215,25 @@ static const int US_MAX[NB_AXES] = { 2500, 2500, 2500, 2500, 2500, 2500 };
 // pose de repos = pose pliee du simulateur
 static const float REPOS[NB_AXES] = { 90, 0, 0, 0, 90, 0 };
 
-static const unsigned long PERIODE_MS = 20;    // 50 Hz
-static const float T = 0.020f;                 // PERIODE_MS en secondes
+/* Periode de la rampe, 5 ms et non 20.
+ *
+ * Elle ne commande PAS la trame servo : depuis le passage au PWM materiel,
+ * la trame est generee par un timer, a 50 Hz, quoi que fasse la boucle.
+ * PERIODE_MS ne regle que la fraicheur de la largeur d'impulsion que la
+ * trame suivante ira lire.
+ *
+ * A 20 ms, et avec une periode reelle qui monte a 41 ms, chaque mise a jour
+ * deplacait la consigne de 5 a 10 degres a pleine vitesse : le servo voyait
+ * un escalier a grosses marches, et le suivait par secousses. A 5 ms les
+ * marches sont quatre fois plus fines, et l'irregularite de la boucle pese
+ * d'autant moins.
+ *
+ * Reste a verifier que loop() est bien appelee assez souvent pour tenir
+ * 5 ms : c'est ce que compte `appels` dans cycles(). Si la cadence obtenue
+ * reste a 20 ms, c'est que la boucle n'est pas appelee plus vite et il
+ * faudra un timer Zephyr.
+ */
+static const unsigned long PERIODE_MS = 5;
 /* Pas de temps le plus long qu'on ait mesure, 41,2 ms, arrondi au-dessus.
  * Sert a freiner sur le pire cas plutot que sur le pas courant. */
 static const float DT_PIRE = 0.045f;
@@ -268,7 +288,7 @@ static bool arrete = false;
 static unsigned long depuis_relache = 0;   // 0 = bouton encore actif
 static unsigned long reprise = 0;          // 0 = pas de reprise en cours
 static bool en_prise = false;
-static int relache_vus = 0;                // periodes sans contact d'affilee
+static unsigned long depuis_contact = 0;   // debut du relachement, a confirmer
 static unsigned long dernier_ordre = 0;
 static unsigned long dernier_cycle = 0;
 
@@ -289,6 +309,10 @@ static unsigned long dernier_cycle = 0;
  */
 static unsigned long cycle_us = 0;
 static unsigned long cycle_precedent = 0;   // pour le dt reel de la rampe
+/* Appels a loop(), porte comprise. C'est ce chiffre qui dit si l'on peut
+ * esperer une periode plus courte que celle obtenue : un cycle execute ne
+ * peut pas arriver plus souvent que loop() n'est appelee. */
+static unsigned long appels_loop = 0;
 static unsigned long cyc_n = 0, cyc_min = 0, cyc_max = 0, cyc_somme = 0;
 static unsigned long cor_n = 0, cor_min = 0, cor_max = 0, cor_somme = 0;
 
@@ -352,6 +376,9 @@ static void attacher() {
     dernier_us[i] = -1;             // rien d'ecrit encore sur cette broche
   }
   dernier_us_jumeau = -1;
+  // Le dt de la rampe repart de zero : sans cela, le premier cycle apres un
+  // detachement compterait tout le temps d'arret comme un pas de temps.
+  cycle_precedent = 0;
   canal_jumeau = servo_jumeau.attach(BROCHE_JUMEAU,
                                      US_MIN[IDX_INCL], US_MAX[IDX_INCL]);
 
@@ -462,7 +489,10 @@ String cycles() {
        + String(" us  corps min ") + String(cor_min)
        + String(" moy ") + String(cor_n ? cor_somme / cor_n : 0)
        + String(" max ") + String(cor_max)
-       + String(" us  (PERIODE_MS=") + String(PERIODE_MS) + String(" ms)");
+       + String(" us  appels loop ") + String(appels_loop)
+       + String(" soit ") + String(appels_loop / (cyc_n ? cyc_n : 1))
+       + String(" par cycle  (PERIODE_MS=") + String(PERIODE_MS)
+       + String(" ms)");
 }
 
 /* Rebascule la reecriture a chaud, pour comparer sans reflasher.
@@ -669,6 +699,7 @@ bool regler_vitesse(float f) {
 
 bool cycles_raz() {
   cyc_n = 0; cyc_min = 0; cyc_max = 0; cyc_somme = 0;
+  appels_loop = 0;
   cor_n = 0; cor_min = 0; cor_max = 0; cor_somme = 0;
   cycle_us = 0;
   return true;
@@ -732,6 +763,7 @@ void setup() {
 }
 
 void loop() {
+  appels_loop++;
   const unsigned long t = millis();
   if (t - dernier_cycle < PERIODE_MS) return;
   dernier_cycle = t;
@@ -781,14 +813,17 @@ void loop() {
    * apres quelques periodes sans contact - voir BROCHE_PRISE.
    */
   if (digitalRead(BROCHE_PRISE) == HIGH) {
-    relache_vus = 0;
+    depuis_contact = 0;
     if (!en_prise) {
       en_prise = true;
       Monitor.println("prise : contact - la pince ne se resserre plus");
     }
-  } else if (en_prise && ++relache_vus >= PRISE_RELACHE_PERIODES) {
-    en_prise = false;
-    relache_vus = 0;
+  } else if (en_prise) {
+    if (depuis_contact == 0) depuis_contact = t;
+    else if (t - depuis_contact >= PRISE_RELACHE_MS) {
+      en_prise = false;
+      depuis_contact = 0;
+    }
   }
 
   // Les deux bridages se CUMULENT : une reprise reste douce meme si le
@@ -820,7 +855,11 @@ void loop() {
    */
   float dt = (float)(u_entree - cycle_precedent) / 1000000.0f;
   cycle_precedent = u_entree;
-  if (!(dt > 0.005f)) dt = 0.020f;      // premier cycle, ou horloge revenue
+  // Plancher tres bas : il ne sert qu'au premier cycle et a un retour de
+  // compteur. Le plancher ne doit SURTOUT pas valoir la periode visee - a
+  // 5 ms de periode, un dt legitime de 4,9 ms serait alors remplace par un
+  // pas quatre fois trop grand.
+  if (!(dt > 0.0002f)) dt = (float)PERIODE_MS / 1000.0f;
   if (dt > 0.060f) dt = 0.060f;
 
   for (int i = 0; i < NB_AXES; i++) {
