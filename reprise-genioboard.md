@@ -1,19 +1,17 @@
 # Fichier de reprise — portage sur Grinn GenioBoard
 
-À coller en début de nouvelle conversation. Établi le 9 décembre 2026.
+À coller en début de nouvelle conversation. Établi le 9 décembre 2026,
+**mis à jour le 11 décembre 2026 : le portage est fait et validé.**
 
-**Mission unique de cette session : faire tourner le simulateur du bras sur
-la Grinn GenioBoard, caméra USB en entrée, simulateur en plein écran sur le
-HDMI. Sans servos, sans STM32.**
+**État au 11/12 : la démo tourne sur la GenioBoard.** Caméra USB en entrée,
+simulateur en plein écran sur le HDMI (écran 1080×1920 en portrait), lancée
+d'un double-clic sur l'icône **Bras robot** du bureau, sans clavier ni
+terminal. Sans servos, sans STM32. Chiffres au §5.
 
-**L'état du code est GELÉ** au 9 décembre 2026, branche `genio`, commit
-`4f98c90`. Les travaux sur le bras continuent en parallèle sur l'UNO Q et ne
-doivent pas l'atteindre ; rien d'ici ne remonte dans `main`. Voir §2, c'est
-une contrainte et non une préférence.
-
-La seule adaptation prévue : afficher le simulateur sur le HDMI plutôt que
-dans un navigateur sur une autre machine. **Tout le reste, on n'y touche
-pas.**
+Branche **`genio`**, dernier commit de cette mise au point : `28ac333`. Les
+travaux sur le bras continuent en parallèle sur l'UNO Q (`main`) et ne
+doivent pas atteindre `genio` ; rien d'ici ne remonte dans `main`. Voir §2,
+c'est une contrainte et non une préférence.
 
 ---
 
@@ -23,8 +21,8 @@ Démonstrateur commercial pour Würth Elektronik : un bras robotique 5 axes
 piloté à la main par MediaPipe. Montrer aux commerciaux que l'IA embarquée
 tourne sur de petits processeurs.
 
-Aujourd'hui il tourne sur une **Arduino UNO Q** — Qualcomm QRB2210, quatre
-Cortex-A53, Debian aarch64 — avec un STM32U585 qui pilote les servos.
+Il tourne sur une **Arduino UNO Q** — Qualcomm QRB2210, quatre Cortex-A53,
+Debian aarch64 — avec un STM32U585 qui pilote les servos.
 
 La GenioBoard est l'étape d'après : **la même application, le même code, la
 même caméra, sur un processeur bien plus puissant.** Le chiffre comparé vaut
@@ -38,73 +36,82 @@ mieux qu'un argumentaire.
   caméra, ni l'écran. Demander, ou instrumenter.
 - **Pas de patchs à coller : on passe par Git.** Tu commites et pousses, il
   fait `git pull`.
+- **Tout passe par le PC Windows**, en SSH : ne pas lui faire taper de
+  commandes sur la carte. Seules exceptions acceptées : l'icône du bureau et
+  un clic dans la fenêtre d'options.
 - Quentin est ingénieur en électronique, systèmes embarqués. Aller droit aux
   arbitrages.
 
 ---
 
-## 2. L'état gelé, et pourquoi rien ne doit le bouger
+## 2. La branche `genio`, et pourquoi elle reste à part
 
-**Ce qui part sur la GenioBoard est l'état du simulateur validé le
-9 décembre 2026, et il ne bouge plus.** Les travaux sur le bras se
-poursuivent en parallèle sur l'UNO Q — butées, câblage, démo B — et ils n'ont
-pas à atteindre cette version. L'inverse non plus.
+Partie du commit **`4f98c90`** (9/12/2026), l'état du simulateur validé sur
+l'UNO Q. Depuis, seulement ce que le portage a exigé, chaque fois à la
+demande de Quentin :
 
-| | |
+| commit | quoi |
 |---|---|
-| Dépôt | `https://github.com/Nilao18/Controle_IA_bras_robot.git` |
-| Branche | **`genio`**, déjà créée et poussée |
-| Commit de départ | **`4f98c90`** — « sonder_carte.py : ce qu'il faut a une carte neuve » |
+| `27b2033` | disposition **portrait** de la page (règle CSS ; le paysage est inchangé au pixel près) |
+| `48c8593` | `--portrait` / `--paysage` pour choisir la disposition (sans drapeau : suit l'écran) |
+| `06d1d27` | icône de bureau, fenêtre d'options, simulateur plein écran (`genio_lanceur.py`, `genio_vue.py`, `installer_bureau_genio.sh`) |
+| `2b8cdf2` | journal du simulateur (`~/bras_genio_vue.log`) |
+| `28ac333` | `--attendre-page` : la calibration attend que le simulateur soit à l'écran |
 
-L'empreinte du commit est le vrai point fixe : elle ne peut pas bouger. Une
-étiquette avait été créée en plus, mais sa poussée est refusée en 403 par les
-identifiants de session ; Quentin peut la poser depuis sa machine s'il la
-veut visible sur GitHub :
-
-```
-git tag -a simu-genio-2026-12-09 4f98c90 -m "etat du simu pour GenioBoard"
-git push origin simu-genio-2026-12-09
-```
+Les changements dans `bras_main.py` et `bras_viewer.py` n'agissent **que si
+on passe le nouveau drapeau** : sans lui, le comportement est celui de
+`4f98c90`.
 
 ### Les trois règles
 
-**Jamais de `rebase` ni de `merge` depuis `main` vers `genio`.** C'est la
-règle principale et elle est contre-intuitive : d'habitude on rapatrie les
-correctifs. Ici non — l'état est gelé exprès. Un correctif de `main` qui
-paraîtrait utile se discute avec Quentin et se reporte à la main, un par un.
+**Jamais de `rebase` ni de `merge` entre `main` et `genio`, dans aucun
+sens.** C'est la règle principale et elle est contre-intuitive : d'habitude
+on rapatrie les correctifs. Ici non. Un correctif utile à l'autre carte se
+discute avec Quentin et se reporte à la main, un par un.
 
-**Jamais de poussée sur `main` depuis cette session.** Trois sessions
+**Jamais de poussée sur `main` depuis cette session.** Plusieurs sessions
 travaillent sur ce dépôt : celle-ci, le bras/UNO Q, la carte de puissance.
 Vérifier `git branch --show-current` avant chaque poussée.
 
 **Ce qui est fait sur `genio` reste sur `genio`.** Aucune remontée vers `main`
 sans que Quentin l'ait demandée explicitement.
 
-### Attacher le dépôt en écriture, dès le début
+### Attacher le dépôt en écriture
 
-Une session neuve n'a aucun dépôt attaché. En lecture, un dépôt public passe
+Une session neuve n'a aucun dépôt attaché. En lecture, le dépôt public passe
 par le proxy Git sans identifiants : on clone mais on ne pousse pas.
 
 ```
 add_repo(owner="Nilao18", repo="Controle_IA_bras_robot", access="push")
 ```
 
-puis cloner, puis `register_repo_root`, puis :
+**En mode « Auto », le filtre de permissions refuse cet appel** (deux refus
+le 9/12). Il faut que Quentin passe la session en mode **Manuel** (sélecteur
+à côté du bouton d'envoi), puis approuve la demande. Ensuite : cloner,
+`register_repo_root`, puis :
 
 ```
-git checkout genio
+git fetch --depth=20 origin genio:refs/remotes/origin/genio
+git checkout -b genio origin/genio
 ```
 
 **Ne pas vérifier le dépôt avant** d'appeler `add_repo` (pas de `curl`, pas de
 `gh repo view`) : un dépôt privé renvoie 404 sans identifiants, et cette
 fausse erreur fait renoncer à tort.
 
+Le `.gitignore` **ignore tout par défaut** et ne réautorise que les fichiers
+nommés un par un : un nouveau fichier doit y être ajouté, sinon `git add`
+refuse.
+
 ### Les réglages sauvegardés
 
 `~/bras_molettes.json` vit dans le dossier personnel de chaque carte : les
 deux machines ne se marcheront pas dessus. Mais **ce fichier écrase les
-défauts du code au démarrage**. Le programme nomme désormais les écarts
-(`ecarts au code : ...`) — les lire, ce piège a déjà coûté deux fois.
+défauts du code au démarrage**. Le programme nomme les écarts
+(`ecarts au code : ...`) — les lire, ce piège a déjà coûté deux fois. Le
+lanceur propose de l'ignorer (case « Ignorer les réglages sauvegardés »).
+
+---
 
 ## 3. La carte
 
@@ -112,27 +119,59 @@ Fiche technique : *Grinn GenioBoard – Edge AI SBC*, rév. 1.18, octobre 2026.
 
 | | |
 |---|---|
-| SoM | GenioSOM-510 (2× A78 + 4× A55) ou **GenioSOM-700 (4× A78 + 2× A55)** — à confirmer, c'est écrit sur le module |
+| Module | **GenioSOM-700**, marquage `GGC0.700.4G.16G.E` (relevé le 9/12) |
+| Processeur | MediaTek Genio 700 (MT8188) : **2× A78 à 2,2 GHz (cœurs 6, 7) + 6× A55 à 2,0 GHz (cœurs 0-5)**. La fiche de départ disait 4 + 2 : faux |
+| GPU | **Mali-G57**, pilote ARM `kbase` (r48p0) — voir §4 |
+| NPU | APU MediaTek (`apusys.dtbo` chargé) — **pas utilisé** par MediaPipe en Python |
 | Mémoire | 4 Go RAM, 16 Go eMMC |
-| OS | build Yocto maison ou **Ubuntu** — prendre Ubuntu, les roues `pip` aarch64 s'y installent sans histoire |
-| Démarrage | **eMMC uniquement**, flashé par USB-C avec `genio-flash` (AIoT Tools) |
-| Vidéo | HDMI pleine taille jusqu'à 4K60, DisplayPort 1.4 |
-| USB | 2× USB-A 3.0, 2× USB-A 2.0, USB-C debug + alimentation |
-| Caméra | 2× MIPI CSI 4 voies — **mais on utilise la caméra USB existante** |
-| GPIO | 40 broches compatibles HAT, 3,3 V |
-| Extension | M.2 M-key PCIe Gen2 x1 pour accélérateur ; option DEEPX DX-M1, 25 TOPS |
-| Console | `/dev/ttyACMx` 115200 (boot ROM) et `/dev/ttyUSBx` **921600** (Linux/U-Boot) |
+| OS | **Ubuntu 24.04.5** de Grinn, image `ubuntu-grinn-genio-700-sbc-default-1.0.0` (5/10/2026), noyau `6.8.0-9003-mtk`, Python 3.12.3, GNOME sous Wayland |
+| Vidéo | HDMI (`card0-HDMI-A-1`) et DisplayPort, tous deux actifs dans l'image |
+| Caméra | la caméra USB existante. **Son numéro change d'un démarrage à l'autre** (`/dev/video5` le 9/12, `/dev/video0` le 10/12) : le lanceur la trouve seul |
+| Réseau | Ethernet seul (`end0`, PHY Micrel KSZ9031), **pas de Wi-Fi** |
+| Accès | **`ssh ubuntu@ubuntu.local`** depuis le PC (clé, sans mot de passe) |
 
-### Flasher
+### Flasher, depuis Windows
 
-Maintenir **DOWNLOAD**, appuyer-relâcher **RESET**, garder DOWNLOAD jusqu'au
-message d'effacement de `mmc0`.
+Tout dans `C:\genio` : image Grinn décompressée (`tar -xf` de Windows lit le
+`.tar.zst`), Platform-Tools, pilote Google, et un venv Python **3.12**
+(`py -3.12 -m venv C:\genio\venv`, puis `pip install genio-tools`). Python 3.14
+est déconseillé par MediaTek pour genio-tools.
+
+- **`fastboot` 34.0.4 obligatoire** (`platform-tools_r34.0.4-windows.zip`).
+  Avec la 37.0.3, chaque écriture bloque sur `Fetching super (offset=0,
+  size=100000)` : `fastboot` réclame une partition `super` que le programme
+  de téléchargement MediaTek ne connaît pas. Les effacements, eux, passent :
+  le piège est sournois.
+- **Pilote** : `pnputil /add-driver android_winusb.inf /install`, **en
+  administrateur**. Au premier flashage, le programme de téléchargement
+  apparaît comme un périphérique « **Yocto** » (`VID_0E8D&PID_201C`) sans
+  pilote : lui attribuer à la main **Android Bootloader Interface**. Windows
+  s'en souvient ensuite.
+- Câbles : alimentation sur **POWER** (PD), USB-C du PC sur **DEBUG**. Ne pas
+  toucher aux boutons : `genio-flash` passe la carte en téléchargement seul
+  par la puce FTDI. Un RESET pendant l'attente renvoie la carte sur l'ancien
+  système et l'outil attend pour rien.
+- `cd C:\genio\ubuntu` puis `C:\genio\venv\Scripts\genio-flash.exe` : environ
+  8 minutes, 26 morceaux de 256 Mo à ~35 Mo/s. Les avertissements `skip
+  copying ... avb footer` sont sans conséquence.
+- Ne pas cliquer dans la console pendant le flashage (édition rapide : un
+  clic met le programme en pause).
+
+### Après le premier démarrage
+
+Utilisateur `ubuntu`. Déjà fait sur la carte : clavier AZERTY, écran en
+portrait, connexion SSH par clé, `git`, `python3-venv`, `v4l-utils`,
+`mesa-utils`, l'environnement `~/hand_env`, le dépôt dans
+`~/Controle_IA_bras_robot`, et l'installateur du bureau. **Ne pas lancer
+`do-release-upgrade`** : l'image repose sur un noyau et des chargeurs propres
+à la carte.
 
 ### Avertissements de la fiche, à ne pas découvrir à la dure
 
 - **Alimentation USB-C PD obligatoire.** Du 5 V par un câble USB-A vers USB-C,
   sans négociation PD, donne une alimentation insuffisante : instabilité et
   périphériques qui ne marchent qu'à moitié. 60 W recommandé, ~6 W typique.
+  Une alimentation PD de 100 W est utilisée.
 - **Un court-circuit sur le 3,3 V ou le 5 V verrouille les convertisseurs** :
   ils ne redémarrent pas seuls, il faut débrancher et rebrancher l'USB-C.
 - Au-dessus de 30 °C ambiants, 3,3 V et 5 V combinés doivent rester sous 20 W.
@@ -146,117 +185,109 @@ rampe à 50 Hz, le chien de garde, l'arrêt d'urgence et les butées. La
 GenioBoard n'a que deux PWM matériels sur son connecteur 40 broches (broche
 33 = PWM1, broche 32 = PWM2, plus deux en fonction alternée sur 36 et 37).
 
-**Sans servos, la question ne se pose pas** : le programme tourne déjà sans
-eux, c'est son mode par défaut (`servos non pilotes (ajouter --servos)`).
-Si elle revient un jour, la réponse est un PCA9685 sur l'I2C — 16 canaux de
-PWM matériel — avec toute la logique de sécurité remontée dans Linux, ce qui
-est précisément ce dont le STM32 protégeait.
+**Sans servos, la question ne se pose pas** : le programme tourne sans eux,
+c'est son mode par défaut (`servos non pilotes (ajouter --servos)`). Si elle
+revient un jour, la réponse est un PCA9685 sur l'I2C — 16 canaux de PWM
+matériel — avec toute la logique de sécurité remontée dans Linux, ce qui est
+précisément ce dont le STM32 protégeait.
 
 ---
 
-## 4. Ce qu'il y a à faire : installer, pas écrire
+## 4. Ce qui a été fait, et pourquoi c'est fait ainsi
 
-Le simulateur est déjà une page web servie par `bras_viewer.py`. Donc :
+### Lancer la démo
 
-```
-python3 bras_main.py --serveur --sans-ecran
-chromium --kiosk http://localhost:8080
-```
+Sur la carte : double-clic sur **Bras robot**, puis **Lancer**. La fenêtre
+d'options est réglée par défaut sur la configuration validée : portrait,
+caméra USB trouvée seule, 3 fils MediaPipe, rendu sur le GPU Mali,
+simulateur sur les petits cœurs, plein écran. **Échap** arrête tout et ramène
+les options. Journaux : `~/bras_genio.log` (programme) et
+`~/bras_genio_vue.log` (simulateur).
 
-`--serveur` sert le simulateur ; `--sans-ecran` empêche la fenêtre OpenCV du
-retour caméra de disputer l'écran au navigateur. **Zéro ligne de code à
-écrire** pour la première mise en route.
-
-### Le navigateur coûte-t-il trop cher ? — à mesurer, pas à débattre
-
-C'est la question ouverte de ce portage, et Quentin l'a posée d'emblée. Sur
-l'UNO Q le navigateur tournait sur son PC : son coût n'a jamais pesé sur la
-carte. Ici il tournerait sur la carte, à côté de MediaPipe.
-
-Deux raisons de penser que c'est moins grave que l'intuition le dit :
-Chromium compose sur le **GPU Mali** tandis que MediaPipe infère sur le
-**CPU** — ils ne se disputent pas la même ressource, contrairement à notre
-fenêtre OpenCV qui est entièrement CPU. Et le JPEG que la page décode à
-chaque image ne fait que 400 px de large (`vue_largeur`), pas 640.
-
-**La mesure qui tranche**, deux minutes :
+Installer ou réinstaller le bureau, depuis SSH :
 
 ```
-python3 bras_main.py --serveur --sans-ecran      # noter img/s, navigateur ferme
-# puis ouvrir chromium --kiosk http://localhost:8080 et renoter img/s
+cd ~/Controle_IA_bras_robot && git pull && ./installer_bureau_genio.sh
 ```
 
-Si `img/s` ne bouge pas ou perd une image ou deux, le débat est clos.
+Sans `sudo` (il le demande lui-même pour `apt` et la connexion automatique).
+Relançable sans risque ; `--retirer` enlève l'icône.
 
-**L'échelle de repli, dans l'ordre du moins cher au plus cher** — ne descendre
-d'un cran que si la mesure l'exige :
+### Le navigateur : la question ouverte du départ, tranchée par la mesure
 
-1. **Alléger ce que la page reçoit** : `--reglage periode_vue_s=0.08` publie
-   deux fois moins souvent, `--reglage vue_largeur=320` envoie un JPEG plus
-   petit. Les deux sont des réglages, aucune ligne de code.
-2. **Un navigateur plus léger que Chromium** : un kiosque WebKit — `cog`,
-   `wpe`, ou `epiphany-browser` — pour la même page, sans l'appareil de
-   Chromium autour.
-3. **Redessiner le simulateur en natif** dans la fenêtre OpenCV, qui existe
-   déjà et coûte 20 à 35 ms. Mais il faut reporter tout le rendu du bras,
-   aujourd'hui en HTML et JavaScript (`viewer/index.html`), vers Python : des
-   jours de travail et un second rendu à maintenir ensuite. **Dernier
-   recours**, et seulement si les deux premiers crans ont échoué.
+La fiche de départ espérait que Chromium dessinerait sur le GPU Mali pendant
+que MediaPipe calcule sur le CPU. **C'était faux sur cette image**, et c'est
+la mesure qui l'a montré :
 
-### Dans l'ordre
+1. **Firefox est un snap** (Chromium est absent). Un snap n'utilise pas les
+   bibliothèques graphiques du système mais les siennes (Mesa), qui ne savent
+   pas piloter le Mali par le pilote `kbase` d'ARM. `about:support` :
+   `WebRender (Software)`, WebGL sur **llvmpipe**. Firefox prenait ~4,7
+   cœurs, la détection passait de 12 à 36-42 ms : **inpilotable**.
+2. Le snap tiers `mediatek-genio-g700-gpu-drivers-core24` branché sur
+   `firefox:gpu-2404` : pire, Firefox bloque toute accélération
+   (`GLXTEST_FAILED`) et le WebGL disparaît. Abandonné, rebranché sur
+   `mesa-2404`.
+3. **La bibliothèque Mali de MediaTek est installée à l'écart**, dans
+   `/usr/lib/aarch64-linux-gnu/mt8188/lib` (`libEGL`, `libGLESv2`, `libgbm`),
+   et le système ne connaît que Mesa (`50_mesa.json`). Avec
+   `LD_LIBRARY_PATH` vers ce dossier, `eglinfo -B` répond **Mali-G57,
+   OpenGL ES 3.2**, y compris pour Wayland.
+4. `cog` (WPE) n'est pas dans Ubuntu 24.04. **WebKitGTK** (Epiphany, puis
+   notre `genio_vue.py`) charge ces bibliothèques, à condition de
+   **désactiver le bac à sable de WebKit**
+   (`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`) : sinon le processus de page
+   ne voit ni `/dev/mali0` ni `/sys/module/mali_kbase` et plante en boucle
+   (`EGL_NOT_INITIALIZED`). Acceptable ici : la page est locale.
+5. **`taskset -c 0-5`** sur le navigateur : sans lui, le processus de page
+   prend les A78 et MediaPipe se retrouve sur les A55 (détection 20-22 ms) ;
+   avec lui, 15-16 ms.
 
-1. **Flasher Ubuntu** (voir §3).
-2. **Relever** ce qu'il y a : `python3 sonder_carte.py`, déjà dans le dépôt.
-   Il donne l'architecture, la version de Python, les paquets manquants, les
-   grappes de cœurs et leur fréquence, le serveur graphique, le navigateur —
-   et il **lit une image** sur chaque `/dev/video` au lieu de se contenter de
-   leur existence. Sur l'UNO Q, six nœuds vidéo étaient offerts pour deux
-   caméras : les codecs matériels s'ouvrent et ne filment rien.
-3. **Installer** :
-   ```
-   python3 -m venv ~/hand_env && source ~/hand_env/bin/activate
-   pip install mediapipe==0.10.18 numpy==1.26.4 opencv-contrib-python
-   ```
-   Versions éprouvées sur l'UNO Q. Si `pip` refuse, c'est la version de
-   Python d'Ubuntu qui n'est pas couverte par les roues MediaPipe — le
-   message ressemble alors à une panne de réseau et n'en est pas une.
-4. **Lancer**, calibrer, mesurer.
+`genio_vue.py` fait tout cela par programme, en plein écran d'emblée.
+
+### La calibration attend la page
+
+Par le lanceur, `bras_main.py` met ~15 s à démarrer (MediaPipe, caméra) avant
+que le serveur réponde. La calibration commençait avant que le simulateur
+s'affiche : consignes invisibles, `main non detectee`, arrêt. Le lanceur passe
+donc `--attendre-page 90` : la calibration attend la première demande
+`etat?apres=N` de la page, qu'elle n'émet qu'une fois sa scène construite.
 
 ---
 
-## 5. Ce qu'il faut mesurer, et pourquoi
+## 5. Les chiffres
 
-Le bilan périodique du terminal décompose chaque tour. Sur l'UNO Q, l'état de
-référence au 5 décembre 2026 :
+Mesures du 9/12, main devant la caméra, programme **relancé** avant chaque
+mesure de cadence (voir le piège 8 au §7).
 
-| | UNO Q (Cortex-A53) |
-|---|---|
-| cadence | 15 img/s |
-| tour | 76 ms |
-| détection MediaPipe | **58-61 ms** |
-| cinématique + collisions | 11-13 ms |
-| fils MediaPipe | 3 (`--fils`) |
-| latence main → bras | 134 ms |
+| | UNO Q (A53) | Genio, sans navigateur | Genio, Firefox (CPU) | **Genio, WebKit sur Mali + `taskset`** |
+|---|---|---|---|---|
+| cadence | 15 img/s | 59,5 img/s | inpilotable | **46,7 img/s** |
+| tour | 76 ms | 15-17 ms | 48-54 ms | **20-21 ms** |
+| détection MediaPipe | 58-61 ms | 12-13 ms | 36-42 ms | **15-16 ms** |
+| cinématique + collisions | 11-13 ms | 2,4 ms | 8-9 ms | **3,5-4 ms** |
+| simulateur | sur un PC à part | — | sur la carte | **sur la carte** |
 
-**La détection fait les trois quarts du budget**, et le modèle est déjà le
-plus léger (`model_complexity=0`). C'est donc elle qu'il faut chronométrer sur
-la GenioBoard. `fils_detection.py`, dans le dépôt, mesure le coût d'une
-détection selon le nombre de fils, sur une seule image gardée — sans quoi on
-comparerait des poses de main différentes plutôt que des réglages.
+**La GenioBoard fait tourner la démo complète, simulateur affiché sur la carte
+elle-même, à trois fois la cadence de l'UNO Q**, avec une détection presque
+quatre fois plus rapide.
 
-**`--fils` est à réaccorder**, pas à reprendre. L'équilibre change : le Genio
-700 a quatre A78 et deux A55, l'UNO Q quatre A53 identiques. Trois fils
-avaient été retenus pour laisser un cœur à la capture et à la vue.
+Deux réserves à dire avec le chiffre :
+
+- **60 img/s est peut-être le plafond de la caméra**, pas de la carte : le
+  tour sans navigateur (16 ms) correspond juste à 60 img/s.
+- Fils MediaPipe laissés à 3, comme sur l'UNO Q. **Pas encore réaccordés**
+  pour 2 gros + 6 petits cœurs : `fils_detection.py` est fait pour ça.
 
 Le NPU n'est **pas** utilisé par MediaPipe en Python. Le faire demanderait
-NeuroPilot et une conversion des modèles : un chantier, pas un réglage. À ne
-pas promettre.
+NeuroPilot (non préinstallé) et une conversion des modèles : un chantier, pas
+un réglage. À ne pas promettre. Et il ne servirait pas l'affichage.
 
 ---
 
 ## 6. Le dépôt
 
-`https://github.com/Nilao18/Controle_IA_bras_robot.git`
+`https://github.com/Nilao18/Controle_IA_bras_robot.git`, branche `genio`.
 
 | fichier | rôle |
 |---|---|
@@ -264,20 +295,31 @@ pas promettre.
 | `bras_ik.py` | cinématique directe (`fk`) et inverse (`ik_toutes`) |
 | `bras_collision.py` | modèle de collisions, `verifier` et `verifier_sol` |
 | `bras_viewer.py` | serveur HTTP du simulateur (long-poll `/etat?apres=N`) |
-| `viewer/index.html` | la page du simulateur |
-| `sonder_carte.py` | **relevé d'une carte neuve — commencer par là** |
+| `viewer/index.html` | la page du simulateur (paysage ou portrait) |
+| `genio_lanceur.py` | **fenêtre d'options et bouton Lancer** (Python du système, GTK 4) |
+| `genio_vue.py` | **le simulateur en plein écran** (WebKit 6.0, GPU Mali) |
+| `installer_bureau_genio.sh` | **icône, écran jamais éteint, connexion automatique** |
+| `sonder_carte.py` | relevé d'une carte neuve |
 | `sonder_affichage.py` | relevé des capacités d'affichage |
 | `fils_detection.py` | banc de mesure des fils MediaPipe |
 | `calibrer_objectif.py` | calibration optique au damier |
 | `bridgetest/sketch/sketch.ino` | firmware STM32 — **sans objet ici** |
 
-### Drapeaux
+Deux interpréteurs : `bras_main.py` tourne dans `~/hand_env` (mediapipe
+0.10.18, numpy 1.26.4, **opencv-contrib-python 4.11.0.86** — sans version
+fixée, `pip` prend un OpenCV qui exige numpy 2 et casse MediaPipe) ; le
+lanceur et le simulateur tournent avec `/usr/bin/python3`, qui a GTK 4 et
+WebKit 6.0.
+
+### Drapeaux de `bras_main.py`
 
 | drapeau | effet |
 |---|---|
-| `--serveur` | sert le simulateur et son navigateur |
+| `--serveur` | sert le simulateur |
 | `--sans-ecran` | pas de fenêtre OpenCV (c'est ce qu'on veut ici) |
-| `--fenetre` | fenêtre plutôt que plein écran |
+| `--portrait` / `--paysage` | disposition de la page ; sans drapeau, elle suit l'écran |
+| `--attendre-page S` | la calibration attend, au plus S s, que la page soit affichée |
+| `--fenetre` | fenêtre plutôt que plein écran (retour OpenCV) |
 | `--reglage CLE=VALEUR` | force un réglage après les molettes, répétable |
 | `--fils N` | fils laissés à MediaPipe |
 | `--defauts` | ignorer les réglages sauvegardés |
@@ -289,9 +331,10 @@ pas promettre.
 ## 7. Méthode — elle a été payée cher
 
 **Tout diagnostic raisonné de ce projet s'est révélé faux.** Cinq pour une
-saccade, huit pour des collisions, trois pour une taille d'écran. Seule
-l'instrumentation a tranché, et chaque fois elle a désigné autre chose que le
-raisonnement.
+saccade, huit pour des collisions, trois pour une taille d'écran — et sur la
+GenioBoard encore : le GPU « désactivé » (il était chargé), Chromium « sur le
+GPU » (il n'y avait que Firefox, et en logiciel). Seule l'instrumentation a
+tranché, et chaque fois elle a désigné autre chose que le raisonnement.
 
 Pièges déjà rencontrés, à ne pas refaire :
 
@@ -306,10 +349,23 @@ Pièges déjà rencontrés, à ne pas refaire :
 5. **La machine de développement est ~8× plus rapide que la carte.** Ne jamais
    transposer un chronométrage sans le dire.
 6. **Rendre et regarder.** Deux défauts de mise en page n'ont été vus qu'en
-   produisant l'image et en l'ouvrant, jamais en relisant le code.
+   produisant l'image et en l'ouvrant, jamais en relisant le code. La
+   disposition portrait et le lanceur ont été rendus ainsi (navigateur sans
+   tête, écran virtuel 1080×1920) avant d'aller sur la carte.
 7. **Un raisonnement circulaire se déguise en mesure.** `getWindowImageRect`
    rend la taille de l'image affichée, pas de la fenêtre : s'en servir pour
    choisir la taille de l'image verrouillait tout sur la valeur de départ.
+8. **`img/s` du bilan est une moyenne depuis le lancement** (`n/dt`, `t0` au
+   démarrage), pas la cadence du moment. Il est resté à 33,6 alors que le tour
+   passait de 35 à 21 ms. Pour comparer deux configurations : relancer le
+   programme, ou lire le **tour**, qui, lui, est récent.
+9. **Un lien réseau actif n'est pas un lien qui marche.** Un câble abîmé
+   faisait négocier **10 Mbit/s** ; à cette vitesse la carte **n'émet plus
+   rien** (TX figé, RX normal) : pas de DHCP, pas d'adresse. `ethtool end0`
+   (`Link partner advertised`) et deux `ip -s link` à 30 s d'écart l'ont
+   montré. Sur un salon : un bon câble, ou pas de réseau.
+10. **Un outil plus récent n'est pas meilleur.** `fastboot` 37 bloque là où
+    34.0.4 passe (§3).
 
 ---
 
@@ -318,15 +374,20 @@ Pièges déjà rencontrés, à ne pas refaire :
 | doc | quand |
 |---|---|
 | `but et description du projet` | cadre général |
-| `claude/retour-hdmi.md` | affichage, Qt, taille d'écran, molettes |
+| `claude/genioboard-portage.md` | **le portage GenioBoard : pièges, choix, chiffres** |
+| `claude/bureau-et-demarrage.md` | bureau, icônes, démarrage (UNO Q et GenioBoard) |
+| `claude/retour-hdmi.md` | affichage, Qt, taille d'écran, molettes (UNO Q) |
 | `claude/chaine-de-pilotage-latence-et-fluidite.md` | cadence, latence, saccade |
 | `claude/calibration-optique.md` | distorsion, déprojection, damier |
 | `claude/collisions-ordre-des-operations.md` | collisions, lissage |
 | `claude/bras-geometrie-et-convention-servo.md` | repères, butées, convention |
 | `claude/servos-et-alimentation.md` | servos, tension, courant |
 | `claude/carte-puissance-architecture.md` | la carte de puissance UNO Q |
-| `claude/bureau-et-demarrage.md` | bureau, icônes, démarrage automatique |
 
-Le `claude/retour-hdmi.md` est le plus utile ici : il contient tout ce qu'on a
-appris sur l'affichage, dont le fait qu'une icône de bureau n'hérite pas du
-venv et doit nommer l'interpréteur par son chemin absolu.
+### Pistes ouvertes, aucune engagée
+
+- Réaccorder `--fils` (2 gros + 6 petits cœurs) avec `fils_detection.py`.
+- Un message « démarrage… » pendant les ~15 s où le simulateur reste blanc.
+- La page charge ses polices depuis Google Fonts : sur un réseau sans
+  Internet (salon), vérifier que l'affichage ne l'attend pas.
+- La piste NPU (NeuroPilot) : chantier, à ne pas promettre.
