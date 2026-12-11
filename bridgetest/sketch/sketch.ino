@@ -28,7 +28,24 @@
  */
 
 #include <Arduino_RouterBridge.h>
-#include <Servo.h>
+
+/* Arduino_HardwareServo, et NON la bibliotheque Servo generique.
+ *
+ * Servo genere les impulsions en logiciel, sur un compteur. Mesure au banc :
+ * les servos vibrent a l'arret, et l'intensite suit la cadence du trafic RPC
+ * - rien a 0 appel par seconde, nette a 20, forte a 80. Le transport vole du
+ * temps au moment ou le creneau devrait se terminer, et la largeur bouge.
+ *
+ * La documentation de l'UNO Q recommande explicitement cette bibliotheque a
+ * la place : les impulsions sortent des timers materiels du STM32, donc elles
+ * sont autonomes, insensibles a la charge et ne consomment aucun temps
+ * processeur. L'API est identique a celle de Servo, et ses bornes par defaut
+ * - SERVO_MIN_US 500, SERVO_MAX_US 2500, periode 20 ms - sont exactement
+ * celles que ce sketch utilisait deja.
+ *
+ * Elle s'installe par : arduino-cli lib install Arduino_HardwareServo
+ */
+#include <Arduino_HardwareServo.h>
 
 #define NB_AXES 6          // 5 axes + pince - DEGRES DE LIBERTE, pas servos
 #define IDX_PINCE 5
@@ -223,8 +240,20 @@ static const unsigned long WATCHDOG_MS = 1500; // silence toléré avant relâch
 static const float V_MAX[NB_AXES]  = { 180, 120, 180, 250, 250, 300 };  // deg/s
 static const float A_MAX[NB_AXES]  = { 1200, 800, 1200, 1700, 1700, 2000 }; // deg/s2
 
-Servo servo[NB_AXES];
-Servo servo_jumeau;
+HardwareServo servo[NB_AXES];
+HardwareServo servo_jumeau;
+
+/* Canaux rendus par attach(), et les echecs eventuels.
+ *
+ * attach() renvoie le canal attribue, ou INVALID_SERVO s'il n'y en a plus de
+ * libre. Sept voies sur des canaux materiels, ce n'est pas garanti d'avance :
+ * un echec silencieux donnerait un servo mort sans la moindre explication.
+ * On garde donc la trace, on la dit sur le Monitor, et ping() la rapporte au
+ * Linux - c'est le seul endroit que l'on regarde a chaque demarrage.
+ */
+static uint8_t canal[NB_AXES];
+static uint8_t canal_jumeau = INVALID_SERVO;
+static int attaches_refusees = 0;
 static volatile float cible[NB_AXES];
 static float courant[NB_AXES];
 static float vitesse[NB_AXES];      // deg par periode, etat de la rampe
@@ -310,13 +339,21 @@ static void attacher() {
   if (arrete) return;               // un arret ne se contourne pas par un ordre
   if (attache) return;
   for (int i = 0; i < NB_AXES; i++) {
-    servo[i].attach(BROCHE[i], US_MIN[i], US_MAX[i]);
+    canal[i] = servo[i].attach(BROCHE[i], US_MIN[i], US_MAX[i]);
     vitesse[i] = 0.0f;              // on repart a l'arret, pas sur une
                                     // vitesse datant d'avant le relachement
     dernier_us[i] = -1;             // rien d'ecrit encore sur cette broche
   }
   dernier_us_jumeau = -1;
-  servo_jumeau.attach(BROCHE_JUMEAU, US_MIN[IDX_INCL], US_MAX[IDX_INCL]);
+  canal_jumeau = servo_jumeau.attach(BROCHE_JUMEAU,
+                                     US_MIN[IDX_INCL], US_MAX[IDX_INCL]);
+
+  attaches_refusees = (canal_jumeau == INVALID_SERVO) ? 1 : 0;
+  for (int i = 0; i < NB_AXES; i++)
+    if (canal[i] == INVALID_SERVO) attaches_refusees++;
+  if (attaches_refusees > 0)
+    Monitor.println(String("ATTENTION : ") + String(attaches_refusees)
+                    + String(" voie(s) PWM refusee(s) - voir ping()"));
   // les impulsions d'abord, la puissance ensuite - voir BROCHE_EN_CMD
   digitalWrite(BROCHE_EN_CMD, HIGH);
   reprise = millis();               // voir REPRISE_LENTE_MS
@@ -631,8 +668,22 @@ bool cycles_raz() {
 }
 
 String ping() {
-  return String("bras 5 axes + pince, ") + String(NB_AXES + 1)
-       + String(" servos (inclinaison doublee), pret");
+  String r = String("bras 5 axes + pince, ") + String(NB_AXES + 1)
+           + String(" servos (inclinaison doublee), PWM materiel");
+  if (!attache)
+    return r + String(", detache");
+  if (attaches_refusees == 0)
+    return r + String(", pret");
+
+  // Nommer les broches refusees, pas seulement leur nombre : c'est ce qui
+  // permet de savoir s'il s'agit d'un manque de canaux ou d'une broche sans
+  // timer.
+  r = r + String(" - VOIES REFUSEES :");
+  for (int i = 0; i < NB_AXES; i++)
+    if (canal[i] == INVALID_SERVO) r = r + String(" D") + String(BROCHE[i]);
+  if (canal_jumeau == INVALID_SERVO)
+    r = r + String(" D") + String(BROCHE_JUMEAU) + String(" (jumeau)");
+  return r;
 }
 
 // --------------------------------------------------------------------------

@@ -25,7 +25,7 @@
  *
  * LES QUATRE PALIERS
  *
- *   1. Servo.h seul : attach(broche) sans bornes, write(angle).
+ *   1. attach(broche) sans bornes, write(angle) : l'usage le plus simple.
  *      C'est balayage_simple, celui qui ne vibre pas.
  *   2. + nos bornes et notre conversion : attach(broche, 500, 2500) et
  *      writeMicroseconds(500 + angle / 180 * 2000).
@@ -68,7 +68,18 @@
  */
 
 #include <Arduino_RouterBridge.h>
-#include <Servo.h>
+
+/* Arduino_HardwareServo au lieu de Servo : impulsions sorties par les timers
+ * materiels du STM32, et non generees en logiciel. C'est le correctif que la
+ * documentation de l'UNO Q recommande explicitement, et l'API est la meme.
+ *
+ * Consequence sur cette echelle : les bornes par defaut deviennent 500-2500
+ * us, celles de la bibliotheque, et non les 544-2400 d'Arduino. Le palier 2
+ * ne se distingue donc plus du palier 1 que par write() contre
+ * writeMicroseconds(). Peu importe : ce qu'on veut savoir maintenant, c'est
+ * si le palier 6 reste silencieux sous le marteau.
+ */
+#include <Arduino_HardwareServo.h>
 
 static const int BROCHE_A = 9;
 static const int BROCHE_B = 2;
@@ -86,15 +97,15 @@ static const int BROCHE_B = 2;
  */
 static const int BROCHE_AUTRES[5] = { 3, 5, 6, 10, 11 };
 static const int REPOS_AUTRES[5]  = { 90, 0, 0, 90, 0 };
-Servo servo_autres[5];
+HardwareServo servo_autres[5];
 static const int BROCHE_ARRET = 7;      // lue au palier 4, rien n'y est cable
 static const int BROCHE_PRISE = 8;      // idem
 
 static const unsigned long MAINTIEN_MS = 5000;
 static const unsigned long PERIODE_MS = 20;
 
-Servo servo_a;
-Servo servo_b;
+HardwareServo servo_a;
+HardwareServo servo_b;
 
 static int palier = 0;                  // 1 a 6, voir l'entete
 
@@ -122,7 +133,7 @@ static int largeur(int angle) {          // la conversion du sketch du bras
 }
 
 static void ecrire(int angle) {
-  if (palier <= 1) {                     // Servo.h tel quel
+  if (palier <= 1) {                     // l'API telle quelle
     servo_a.write(angle);
     servo_b.write(angle);
     return;
@@ -229,7 +240,7 @@ void setup() {
 }
 
 void loop() {
-  // Palier 1 : Servo.h seul.
+  // Palier 1 : write(angle), rien de plus.
   palier = 1;
   annoncer(1);
   tenir_les_trois();
