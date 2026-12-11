@@ -23,6 +23,8 @@
 !viewer/
 !sketch/
 !bridgetest/
+!trieur_*.py
+!collecte_trieur.py
 # et dans ces dossiers, pas de dechets
 *.pyc
 __pycache__/

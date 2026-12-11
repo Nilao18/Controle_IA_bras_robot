@@ -1,0 +1,115 @@
+"""Trouver les pieces sur le plateau blanc, sans IA.
+
+Principe : on photographie une fois le plateau VIDE (le fond), puis chaque
+image est comparee a ce fond. Ce qui differe est une piece. C'est plus sur
+qu'un seuil de blancheur : l'eclairage n'est jamais uniforme sur un A4, et
+un bord de plateau sombre ou la table autour ne bougent pas, donc
+disparaissent dans la difference.
+
+Deux ecarts sont mesures en Lab, avec des seuils differents :
+  - luminance : seuil haut, parce que l'ombre portee d'une piece assombrit
+    le fond sans le colorer ;
+  - couleur (a, b) : seuil bas, parce qu'une piece coloree sur fond blanc se
+    voit d'abord la.
+Les seuils sont des points de depart, a regler sur le vrai plateau.
+
+L'exposition automatique peut changer entre la photo du fond et l'image
+courante : on compense en ramenant la luminance mediane de l'image a celle
+du fond (le blanc domine l'image, sa mediane est celle du fond).
+
+Le calcul se fait a demi-definition ; les decoupes sont prises dans l'image
+pleine.
+"""
+
+from collections import namedtuple
+
+import cv2
+import numpy as np
+
+Piece = namedtuple("Piece", "boite carre aire angle valide motif")
+# boite  : (x, y, l, h) englobant, pixels de l'image pleine
+# carre  : (x, y, cote) decoupe carree centree sur la piece, marge comprise
+# aire   : pixels de l'image pleine
+# angle  : orientation du rectangle minimal, degres
+# valide : False si la piece ne doit pas servir (trop petite, trop grosse,
+#          coupee par le bord) ; motif dit pourquoi
+
+ECHELLE = 0.5            # calcul a demi-definition
+SEUIL_L = 28             # ecart de luminance (0-255) pour etre une piece
+SEUIL_AB = 14            # ecart de couleur |da| + |db|
+AIRE_MIN = 60            # px de l'image pleine : un 1812 vaut ~140 px en A4
+AIRE_MAX_FRACTION = 0.08  # au-dela, c'est une main ou plusieurs pieces collees
+MARGE = 0.25             # marge de la decoupe, en fraction du cote
+BORD = 4                 # px : piece touchant le bord de l'image = coupee
+
+
+def lab_reduit(img):
+    petit = cv2.resize(img, None, fx=ECHELLE, fy=ECHELLE, interpolation=cv2.INTER_AREA)
+    return cv2.cvtColor(petit, cv2.COLOR_BGR2LAB)
+
+
+def preparer_fond(img_fond):
+    """Ce qu'on garde du plateau vide : son Lab reduit, lisse contre le bruit."""
+    return cv2.GaussianBlur(lab_reduit(img_fond), (5, 5), 0)
+
+
+def masque(img, fond):
+    """Masque binaire des pieces, a demi-definition."""
+    lab = cv2.GaussianBlur(lab_reduit(img), (5, 5), 0)
+    # compensation d'exposition et de balance des blancs automatiques : chaque
+    # canal ramene a la mediane du fond (le blanc domine l'image)
+    ecarts = []
+    for i in range(3):
+        c = lab[..., i].astype(np.int16)
+        cf = fond[..., i].astype(np.int16)
+        ecarts.append(np.abs(c + (int(np.median(cf)) - int(np.median(c))) - cf))
+    dL = ecarts[0]
+    dab = ecarts[1] + ecarts[2]
+    m = ((dL > SEUIL_L) | (dab > SEUIL_AB)).astype(np.uint8) * 255
+    noyau = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, noyau)              # poussieres
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, noyau, iterations=2)  # trous
+    return m
+
+
+def pieces(img, fond):
+    """Liste des pieces trouvees, triees de gauche a droite puis de haut en bas."""
+    H, W = img.shape[:2]
+    m = masque(img, fond)
+    contours, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    k = 1.0 / ECHELLE
+    aire_max = AIRE_MAX_FRACTION * W * H
+    trouvees = []
+    for c in contours:
+        aire = cv2.contourArea(c) * k * k
+        if aire < AIRE_MIN / 4:          # bruit : pas meme affiche
+            continue
+        x, y, l, h = cv2.boundingRect(c)
+        x, y, l, h = int(x * k), int(y * k), int(l * k), int(h * k)
+        (_, _), (_, _), angle = cv2.minAreaRect(c)
+        cote = int(max(l, h) * (1 + 2 * MARGE)) + 8
+        cx, cy = x + l // 2, y + h // 2
+        carre = (cx - cote // 2, cy - cote // 2, cote)
+        if aire < AIRE_MIN:
+            valide, motif = False, "trop petite"
+        elif aire > aire_max:
+            valide, motif = False, "trop grosse (main ? pieces collees ?)"
+        elif x <= BORD or y <= BORD or x + l >= W - BORD or y + h >= H - BORD:
+            valide, motif = False, "coupee par le bord"
+        else:
+            valide, motif = True, ""
+        trouvees.append(Piece((x, y, l, h), carre, int(aire), float(angle), valide, motif))
+    trouvees.sort(key=lambda p: (p.boite[1] // 100, p.boite[0]))
+    return trouvees
+
+
+def decouper(img, piece):
+    """Decoupe carree de la piece, completee en blanc si elle deborde."""
+    H, W = img.shape[:2]
+    x, y, cote = piece.carre
+    sortie = np.full((cote, cote, 3), 255, np.uint8)
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(W, x + cote), min(H, y + cote)
+    if x1 > x0 and y1 > y0:
+        sortie[y0 - y:y1 - y, x0 - x:x1 - x] = img[y0:y1, x0:x1]
+    return sortie

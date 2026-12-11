@@ -156,6 +156,8 @@ EOF
 mkdir -p "$BUREAU"
 icone demo-mise-au-point "Mise au point" \
       "Retour camera pour regler la nettete de l'objectif" camera-photo mise_au_point.py
+icone demo-collecte-trieur "Collecte trieur" \
+      "Images d'entrainement du trieur de composants" applets-screenshooter collecte_trieur.py
 
 proprietaire "$BUREAU"/demo-*.desktop
 proprietaire "$MAISON/.config" "$AUTOSTART" "$AUTOSTART"/*.desktop \
