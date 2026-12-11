@@ -214,6 +214,12 @@ static const float REPOS[NB_AXES] = { 90, 0, 0, 0, 90, 0 };
 
 static const unsigned long PERIODE_MS = 20;    // 50 Hz
 static const float T = 0.020f;                 // PERIODE_MS en secondes
+/* Pas de temps le plus long qu'on ait mesure, 41,2 ms, arrondi au-dessus.
+ * Sert a freiner sur le pire cas plutot que sur le pas courant. */
+static const float DT_PIRE = 0.045f;
+/* ATTENTION : `vitesse[]` est en DEGRES PAR SECONDE, et non en degres par
+ * periode comme dans les versions anterieures. La rampe se sert du temps
+ * reellement ecoule - voir le calcul de dt dans loop(). */
 static const unsigned long WATCHDOG_MS = 1500; // silence toléré avant relâche
 
 /* Vitesses et accelerations, par axe et en unites physiques.
@@ -282,6 +288,7 @@ static unsigned long dernier_cycle = 0;
  * n'est pas appelee assez souvent ; les deux longs disent que c'est le corps.
  */
 static unsigned long cycle_us = 0;
+static unsigned long cycle_precedent = 0;   // pour le dt reel de la rampe
 static unsigned long cyc_n = 0, cyc_min = 0, cyc_max = 0, cyc_somme = 0;
 static unsigned long cor_n = 0, cor_min = 0, cor_max = 0, cor_somme = 0;
 
@@ -792,9 +799,33 @@ void loop() {
     else k *= REPRISE_FACTEUR;
   }
 
+  /* Pas de temps REEL, et non T suppose.
+   *
+   * La rampe est cadencee par loop(), dont la periode mesuree va de 19 184 a
+   * 41 206 us pour une moyenne de 21 972 : `dernier_cycle = t` ne garantit
+   * qu'un minimum de 20 ms. Avec T code en dur, un cycle de 41 ms avancait
+   * quand meme d'un pas de 20 ms, si bien que la vitesse instantanee variait
+   * du simple au double d'un pas a l'autre - ce qui se voyait comme un
+   * manque de fluidite, et faisait aussi avancer tous les axes ~9 % moins
+   * vite que V_MAX ne le promet.
+   *
+   * La vitesse est donc desormais stockee en DEGRES PAR SECONDE, et chaque
+   * pas vaut vitesse * dt. Le mouvement est ainsi juste dans le temps, meme
+   * si les instants de mise a jour sont irreguliers.
+   *
+   * Bornage indispensable : mesurer_impulsion() bloque la boucle jusqu'a
+   * huit secondes, et un dt pareil ferait franchir toute la course en un
+   * seul pas. On plafonne donc a 60 ms, et on plancherise a 5 ms pour ne pas
+   * diviser par un temps quasi nul.
+   */
+  float dt = (float)(u_entree - cycle_precedent) / 1000000.0f;
+  cycle_precedent = u_entree;
+  if (!(dt > 0.005f)) dt = 0.020f;      // premier cycle, ou horloge revenue
+  if (dt > 0.060f) dt = 0.060f;
+
   for (int i = 0; i < NB_AXES; i++) {
-    const float vmax = V_MAX[i] * T * k;        // deg par periode
-    const float amax = A_MAX[i] * T * T * k;    // deg par periode au carre
+    const float vmax = V_MAX[i] * k;            // deg/s
+    const float amax = A_MAX[i] * k;            // deg/s2
     /* Consigne effective. Sur la pince et en prise, on ne laisse pas
      * l'ouverture diminuer : la pince s'ouvre si on le demande, elle ne
      * serre pas davantage. `cible` n'est pas modifiee, pour qu'un
@@ -804,29 +835,54 @@ void loop() {
     if (i == IDX_PINCE && en_prise && c < courant[i]) c = courant[i];
     const float e = c - courant[i];
 
-    float vise = e;                             // tout rattraper, si possible
+    float vise = e / dt;                        // tout rattraper, si possible
     if (vise >  vmax) vise =  vmax;
     if (vise < -vmax) vise = -vmax;
     if (amax > 0.0f) {
       /* Vitesse au-dela de laquelle on ne pourrait plus s'arreter sur la
-       * cible. La forme continue sqrt(2.a.d) depasse en pas discret - 1,2
-       * degre mesure sur un mouvement d'epaule de 90 degres - parce qu'on
-       * parcourt encore une periode entiere a la vitesse courante. Les
-       * termes en amax/2 corrigent ce demi-pas. */
+       * cible. La forme continue sqrt(2.a.d) depasse en pas discret, parce
+       * qu'on parcourt encore un pas entier a la vitesse courante : les
+       * termes en amax.dt/2 corrigent ce demi-pas. Meme correction qu'avant,
+       * exprimee cette fois en deg/s. */
+      const float adt = amax * dt;
+      /* Freiner en supposant le PIRE pas a venir, et non le pas courant.
+       * La periode mesuree monte a 41 ms : sous-estimer la distance de
+       * freinage ferait depasser la cible juste avant de s'y poser. */
+      const float adtf = amax * (dt > DT_PIRE ? dt : DT_PIRE);
       const float frein = sqrtf(2.0f * amax * fabsf(e)
-                                + 0.25f * amax * amax) - 0.5f * amax;
+                                + 0.25f * adtf * adtf) - 0.5f * adtf;
       if (vise >  frein) vise =  frein;
       if (vise < -frein) vise = -frein;
       float dv = vise - vitesse[i];
-      if (dv >  amax) dv =  amax;
-      if (dv < -amax) dv = -amax;
+      if (dv >  adt) dv =  adt;
+      if (dv < -adt) dv = -adt;
       vitesse[i] += dv;
-      if (vitesse[i] * e > 0.0f && fabsf(vitesse[i]) > fabsf(e))
-        vitesse[i] = e;              // garde-fou : ne jamais franchir la cible
     } else {
       vitesse[i] = vise;
     }
-    courant[i] += vitesse[i];
+
+    /* Arrivee EXACTE, et sans dependre du pas a venir.
+     *
+     * Quand la rampe se posait sur la cible, l'ecart devenait nul mais une
+     * vitesse residuelle continuait d'integrer au cycle suivant : c'est de
+     * la que venait le depassement, 0,5 degre mesure en simulation sur un
+     * trajet de 180. On se pose donc sur la cible et on annule la vitesse
+     * dans le meme pas.
+     *
+     * La condition de signe est indispensable : si la cible a saute EN
+     * ARRIERE, il faut deceler normalement, pas sauter dessus. Verifie en
+     * simulation - sur un saut de 180 vers 20 en pleine course,
+     * l'acceleration ne depasse pas A_MAX.
+     */
+    const float pas = vitesse[i] * dt;
+    if (e == 0.0f) {
+      vitesse[i] = 0.0f;
+    } else if (pas * e > 0.0f && fabsf(pas) >= fabsf(e)) {
+      courant[i] += e;
+      vitesse[i] = 0.0f;
+    } else {
+      courant[i] += pas;
+    }
 
     /* Butees appliquees APRES la rampe, avec remise a zero de la vitesse.
      * Seule la cible etait bornee jusqu'ici : une rampe qui depasse pouvait
