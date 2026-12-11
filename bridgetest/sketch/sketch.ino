@@ -27,6 +27,7 @@
  * ici, en miroir - voir ecrire_jumeau().
  */
 
+#include <stdint.h>
 #include <Arduino_RouterBridge.h>
 
 /* Arduino_HardwareServo, et NON la bibliotheque Servo generique.
@@ -46,6 +47,31 @@
  * Elle s'installe par : arduino-cli lib install Arduino_HardwareServo
  */
 #include <Arduino_HardwareServo.h>
+
+/* Couche basse de la meme bibliotheque, pour choisir la FREQUENCE DE TRAME.
+ *
+ * HardwareServo fixe la periode a 20 000 us, soit 50 Hz. Or le servo ne lit
+ * qu'une largeur par trame : a 80 deg/s il recoit 1,6 degre d'un coup, soit
+ * 18 us, presque quatre fois sa zone morte. Il bouge, il attend, il bouge -
+ * c'est l'escalier que l'on percoit, et aucune cadence de rampe n'y change
+ * rien puisque la limite est la trame elle-meme. La rampe tourne deja a
+ * 183 Hz, mesure faite.
+ *
+ * `_hwservo_pwm_set_pulse_us` prend la periode en parametre. On garde donc
+ * attach() pour configurer la broche, et on ecrit soi-meme a la periode
+ * voulue. periode_trame() la regle a chaud, pour comparer sans reflasher.
+ *
+ * PRUDENCE : le MG90S est analogique et concu pour 50 Hz. 100 Hz passe
+ * couramment, au-dela c'est a verifier - a l'oreille, et en touchant le
+ * servo pour voir s'il chauffe. En cas de doute, revenir a 20 000.
+ */
+#if __has_include(<HardwareServo_api.h>)
+  #include <HardwareServo_api.h>
+#else
+  extern uint8_t _hwservo_get_pwm_index(pin_size_t pinNumber);
+  extern int _hwservo_pwm_set_pulse_us(uint8_t index, uint32_t period_us,
+                                       uint32_t pulse_us);
+#endif
 
 #define NB_AXES 6          // 5 axes + pince - DEGRES DE LIBERTE, pas servos
 #define IDX_PINCE 5
@@ -280,6 +306,16 @@ HardwareServo servo_jumeau;
 static uint8_t canal[NB_AXES];
 static uint8_t canal_jumeau = INVALID_SERVO;
 static int attaches_refusees = 0;
+
+/* Indices PWM de la couche basse, et periode de trame commune.
+ *
+ * Bornee a 3000 us en bas : la periode doit rester superieure a la plus
+ * large impulsion, 2500 us, avec de la marge. Et a 20 000 en haut, la
+ * valeur nominale du servo.
+ */
+static uint8_t pwm_index[NB_AXES];
+static uint8_t pwm_index_jumeau = INVALID_SERVO;
+static uint32_t periode_trame_us = 20000;
 static volatile float cible[NB_AXES];
 static float courant[NB_AXES];
 static float vitesse[NB_AXES];      // deg par periode, etat de la rampe
@@ -382,6 +418,12 @@ static void attacher() {
   canal_jumeau = servo_jumeau.attach(BROCHE_JUMEAU,
                                      US_MIN[IDX_INCL], US_MAX[IDX_INCL]);
 
+  // attach() a configure les broches ; on releve les index de la couche
+  // basse pour ecrire ensuite a notre propre periode de trame.
+  for (int i = 0; i < NB_AXES; i++)
+    pwm_index[i] = _hwservo_get_pwm_index(BROCHE[i]);
+  pwm_index_jumeau = _hwservo_get_pwm_index(BROCHE_JUMEAU);
+
   attaches_refusees = (canal_jumeau == INVALID_SERVO) ? 1 : 0;
   for (int i = 0; i < NB_AXES; i++)
     if (canal[i] == INVALID_SERVO) attaches_refusees++;
@@ -401,6 +443,14 @@ static void detacher() {
   for (int i = 0; i < NB_AXES; i++) servo[i].detach();
   servo_jumeau.detach();
   attache = false;
+}
+
+/* Ecrit une impulsion a la periode de trame courante.
+ * Ne fait rien si la broche n'a pas d'index PWM : l'echec est deja signale
+ * par attaches_refusees et nomme par ping(). */
+static inline void ecrire_impulsion(uint8_t index, int us) {
+  if (index == INVALID_SERVO) return;
+  _hwservo_pwm_set_pulse_us(index, periode_trame_us, (uint32_t)us);
 }
 
 // Largeur d'impulsion d'un angle servo, avec le neutre propre a l'axe.
@@ -427,7 +477,7 @@ static void ecrire_jumeau(float angle_incl) {
                + (int)(f * (US_MAX[IDX_INCL] - US_MIN[IDX_INCL]) + 0.5f)
                + TRIM_US_JUMEAU;
   if (ecriture_continue || us != dernier_us_jumeau) {
-    servo_jumeau.writeMicroseconds(us);
+    ecrire_impulsion(pwm_index_jumeau, us);
     dernier_us_jumeau = us;
   }
 }
@@ -687,6 +737,19 @@ String mesurer_impulsion(int nombre) {
   return r;
 }
 
+/* Regle la frequence de trame. Voir periode_trame_us. */
+bool periode_trame(float microsecondes) {
+  uint32_t p = (uint32_t)microsecondes;
+  if (p < 3000) p = 3000;            // doit rester au-dessus de 2500 us
+  if (p > 20000) p = 20000;          // la valeur nominale du servo
+  periode_trame_us = p;
+  for (int i = 0; i < NB_AXES; i++) dernier_us[i] = -1;
+  dernier_us_jumeau = -1;            // forcer une reecriture a la nouvelle periode
+  Monitor.println(String("trame ") + String(p) + String(" us, soit ")
+                  + String(1000000UL / p) + String(" Hz"));
+  return true;
+}
+
 /* Regle le facteur global de vitesse. Voir facteur_vitesse. */
 bool regler_vitesse(float f) {
   if (f < 0.05f) f = 0.05f;         // en dessous, la rampe n'avance plus
@@ -754,6 +817,7 @@ void setup() {
   Bridge.provide("cycles", cycles);
   Bridge.provide("ecriture_continue", regler_ecriture);
   Bridge.provide("facteur_vitesse", regler_vitesse);
+  Bridge.provide("periode_trame", periode_trame);
   Bridge.provide("mesurer_impulsion", mesurer_impulsion);
   Bridge.provide("mesurer_scrutation", mesurer_scrutation);
   Bridge.provide("cycles_raz", cycles_raz);
@@ -933,7 +997,7 @@ void loop() {
 
     const int us = largeur(i, courant[i]);
     if (ecriture_continue || us != dernier_us[i]) {
-      servo[i].writeMicroseconds(us);
+      ecrire_impulsion(pwm_index[i], us);
       dernier_us[i] = us;
     }
     if (i == IDX_INCL) ecrire_jumeau(courant[i]);

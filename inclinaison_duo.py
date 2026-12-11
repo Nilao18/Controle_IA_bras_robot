@@ -81,6 +81,10 @@ COMMANDES
               aller-retours lents entre min et max, pour les regarder
               suivre ; par defaut 3 passes a 40 deg/s, 'balayage 5 20'
               pour cinq aller-retours a 20 deg/s
+    trame <Hz|us>
+              frequence de trame des servos ; 'trame 100' pour 100 Hz,
+              'trame 50' pour revenir au nominal. C'est la derniere limite
+              a la finesse du mouvement.
     reecriture off|on   reecrire ou non une largeur inchangee
     impulsion [nombre]
               mesurer la largeur et la periode REELLEMENT emises, par un
@@ -489,6 +493,46 @@ def _nombre_apres(texte: str, mot: str):
     return None
 
 
+def trame(m, cmd: str) -> None:
+    """Regle la frequence de trame des servos.
+
+    C'est la derniere limite a la finesse du mouvement. Le servo ne lit
+    qu'une largeur par trame : a 50 Hz et 80 deg/s il recoit 1,6 degre d'un
+    coup, soit 18 us, pres de quatre fois sa zone morte. Il bouge, il
+    attend, il bouge. Augmenter la cadence de la rampe n'y change rien - elle
+    tourne deja a 183 Hz, mesure faite - parce que la limite est la trame.
+
+    Doubler la frequence divise le pas par deux.
+
+    PRUDENCE : le MG90S est analogique et concu pour 50 Hz. 100 Hz passe
+    couramment ; au-dela, ecoute-le et touche-le pour voir s'il chauffe. En
+    cas de doute, 'trame 50'.
+    """
+    mots = cmd.split()[1:]
+    if not mots:
+        print("  'trame 100' pour 100 Hz, ou 'trame 10000' pour 10000 us")
+        return
+    try:
+        v = float(mots[0].replace(",", "."))
+    except ValueError:
+        print("  'trame 100' pour 100 Hz, ou 'trame 10000' pour 10000 us")
+        return
+
+    # Sous 1000, c'est une frequence ; au-dessus, une periode en us.
+    us = 1000000.0 / v if v < 1000.0 else v
+    us = max(3000.0, min(20000.0, us))
+    try:
+        m.bridge.call("periode_trame", us, timeout=2.0)
+    except Exception as e:
+        print("  le firmware ne connait pas 'periode_trame' : %s" % e)
+        print("  reflashe le sketch.")
+        return
+    print("  trame %.0f us, soit %.0f Hz" % (us, 1000000.0 / us))
+    print("  pas par trame a 80 deg/s : %.2f deg = %.0f us d'impulsion"
+          % (80.0 * us / 1e6, 80.0 * us / 1e6 * US_PAR_DEG))
+    print("  (zone morte du servo : %.0f us)" % ZONE_MORTE_US)
+
+
 def reecriture(m, cmd: str) -> None:
     """Reecrire ou non une largeur d'impulsion qui n'a pas change.
 
@@ -646,6 +690,10 @@ def principal(a) -> int:
             if cmd.split()[0] == "impulsion":
                 actif = True
                 impulsion(m, pose, cmd)
+                continue
+            if cmd.split()[0] == "trame":
+                actif = True
+                trame(m, cmd)
                 continue
             if cmd.startswith("reecriture"):
                 actif = True
