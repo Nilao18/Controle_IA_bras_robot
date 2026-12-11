@@ -33,6 +33,16 @@
  *   4. + notre charge par cycle : cadence de 20 ms, deux digitalRead,
  *      micros(), et l'arithmetique de rampe des six axes - sqrtf comprise.
  *      Ecriture seulement sur changement, comme le sketch du bras.
+ *   5. + LES SEPT VOIES PWM attachees, comme le sketch du bras, au lieu de
+ *      deux. Rien n'est branche sur les cinq autres : on attache pour la
+ *      charge de generation, pas pour bouger. C'est la difference que
+ *      j'avais laissee de cote, et la plus plausible si Servo multiplexe
+ *      les canaux sur un seul timer.
+ *
+ * Il restera alors une seule difference avec le sketch du bras : le TRAFIC
+ * RPC. L'echelle demarre le pont, mais personne ne lui parle, alors qu'au
+ * banc Python envoie une consigne toutes les 500 ms. Ce sera le palier
+ * suivant, et il demandera du code cote Linux.
  *
  * COMMENT SAVOIR OU L'ON EST : avant chaque palier, les servos font N
  * petits va-et-vient rapides. Un pour le palier 1, deux pour le 2, et ainsi
@@ -60,6 +70,21 @@
 
 static const int BROCHE_A = 9;
 static const int BROCHE_B = 2;
+
+/* Les cinq AUTRES voies du sketch du bras, attachees au palier 5.
+ *
+ * C'est la difference que j'avais laissee de cote : le sketch du bras
+ * attache SEPT voies, cette echelle n'en attachait que deux. Si Servo
+ * multiplexe les canaux sur un seul timer - ce que fait l'implementation
+ * Arduino classique, en les generant les uns apres les autres - alors passer
+ * de deux a sept multiplie la charge d'interruption, et l'impulsion de
+ * chaque canal est decalee par celles qui la precedent.
+ *
+ * Rien n'est branche dessus : on attache pour la charge, pas pour bouger.
+ */
+static const int BROCHE_AUTRES[5] = { 3, 5, 6, 10, 11 };
+static const int REPOS_AUTRES[5]  = { 90, 0, 0, 90, 0 };
+Servo servo_autres[5];
 static const int BROCHE_ARRET = 7;      // lue au palier 4, rien n'y est cable
 static const int BROCHE_PRISE = 8;      // idem
 
@@ -94,6 +119,9 @@ static void ecrire(int angle) {
     servo_b.writeMicroseconds(us);
     dernier_us_b = us;
   }
+  if (palier >= 5)                       // les cinq autres voies, immobiles
+    for (int k = 0; k < 5; k++)
+      servo_autres[k].writeMicroseconds(largeur(REPOS_AUTRES[k]));
 }
 
 // ---------------------------------------------------------------------------
@@ -215,7 +243,19 @@ void loop() {
   annoncer(4);
   tenir_les_trois();
 
+  // Palier 5 : les sept voies attachees, comme le sketch du bras.
+  static bool autres_attachees = false;
+  if (!autres_attachees) {
+    for (int k = 0; k < 5; k++)
+      servo_autres[k].attach(BROCHE_AUTRES[k], 500, 2500);
+    autres_attachees = true;
+  }
+  palier = 5;
+  annoncer(5);
+  tenir_les_trois();
+
   // Et on recommence, pour pouvoir reecouter sans reflasher. Le pont reste
-  // demarre : les paliers 1 et 2 du second tour ne sont donc plus vierges,
-  // seul le PREMIER tour les donne purs.
+  // demarre et les sept voies restent attachees : les paliers 1 a 4 du
+  // second tour ne sont donc plus vierges, seul le PREMIER tour les donne
+  // purs.
 }
