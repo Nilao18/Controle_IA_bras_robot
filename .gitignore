@@ -12,6 +12,7 @@
 !regler_servo.py
 !servos_zero.py
 !inclinaison_duo.py
+!marteau.py
 !sonder_affichage.py
 !sonder_carte.py
 !capture_definitions.py

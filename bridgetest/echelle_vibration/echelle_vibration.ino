@@ -35,14 +35,16 @@
  *      Ecriture seulement sur changement, comme le sketch du bras.
  *   5. + LES SEPT VOIES PWM attachees, comme le sketch du bras, au lieu de
  *      deux. Rien n'est branche sur les cinq autres : on attache pour la
- *      charge de generation, pas pour bouger. C'est la difference que
- *      j'avais laissee de cote, et la plus plausible si Servo multiplexe
- *      les canaux sur un seul timer.
+ *      charge de generation, pas pour bouger.
+ *   6. + LE TRAFIC RPC, la derniere difference. Ce palier tient 90 degres
+ *      sans fin et ne boucle plus : c'est le Linux qui fait varier le
+ *      trafic, avec marteau.py, pendant qu'on ecoute. On peut ainsi lancer
+ *      et couper le marteau au meme instant, meme servo, meme temperature -
+ *      ce qu'un palier minute ne permettrait pas.
  *
- * Il restera alors une seule difference avec le sketch du bras : le TRAFIC
- * RPC. L'echelle demarre le pont, mais personne ne lui parle, alors qu'au
- * banc Python envoie une consigne toutes les 500 ms. Ce sera le palier
- * suivant, et il demandera du code cote Linux.
+ * ATTENTION : le palier 6 ne rend pas la main. Pour revoir les paliers 1 a
+ * 5 il faut remettre la carte sous tension - ce qui est aussi bien, le pont
+ * et les sept voies restant de toute facon demarres apres le premier tour.
  *
  * COMMENT SAVOIR OU L'ON EST : avant chaque palier, les servos font N
  * petits va-et-vient rapides. Un pour le palier 1, deux pour le 2, et ainsi
@@ -94,7 +96,22 @@ static const unsigned long PERIODE_MS = 20;
 Servo servo_a;
 Servo servo_b;
 
-static int palier = 0;                  // 1 a 4, voir l'entete
+static int palier = 0;                  // 1 a 6, voir l'entete
+
+/* Palier 6 : du trafic RPC, et rien d'autre.
+ *
+ * Methode la plus creuse possible - elle ne fait rien, ne touche a aucune
+ * consigne, ne nourrit aucun watchdog. Seul le transport travaille :
+ * interruptions, tampons, reveils du pont. C'est exactement ce que le banc
+ * ajoute et que les cinq premiers paliers n'avaient pas.
+ */
+static volatile unsigned long appels = 0;
+
+bool rien(float ignore) {
+  (void)ignore;
+  appels++;
+  return true;
+}
 static int dernier_us_a = -1, dernier_us_b = -1;
 
 // ---------------------------------------------------------------------------
@@ -232,6 +249,7 @@ void loop() {
   if (!pont_demarre) {
     Bridge.begin();
     Monitor.begin();
+    Bridge.provide("rien", rien);       // pour le palier 6
     pont_demarre = true;
   }
   palier = 3;
@@ -254,8 +272,12 @@ void loop() {
   annoncer(5);
   tenir_les_trois();
 
-  // Et on recommence, pour pouvoir reecouter sans reflasher. Le pont reste
-  // demarre et les sept voies restent attachees : les paliers 1 a 4 du
-  // second tour ne sont donc plus vierges, seul le PREMIER tour les donne
-  // purs.
+  // Palier 6 : on tient 90 degres SANS FIN, et c'est le Linux qui fait
+  // varier la seule chose qui reste - le trafic. Un palier minute ne
+  // conviendrait pas : on veut pouvoir lancer et couper le marteau en
+  // ecoutant, et comparer au meme instant, meme servo, meme temperature.
+  palier = 6;
+  annoncer(6);
+  ecrire(90);
+  for (;;) attendre(1000);              // la charge par cycle continue
 }
