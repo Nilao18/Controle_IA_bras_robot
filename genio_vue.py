@@ -11,7 +11,8 @@ Lancee par genio_lanceur.py, qui lui donne son environnement :
 Interpreteur : le Python du systeme (/usr/bin/python3), qui a GTK 4 et
 WebKit 6.0. Pas celui de hand_env, qui ne les a pas.
 
-Touches : Echap ferme, F11 bascule le plein ecran.
+Sortie : bouton Quitter en haut a droite, ou Echap. F11 bascule le plein
+ecran.
 
   /usr/bin/python3 genio_vue.py --url http://localhost:8080/ --plein-ecran
 """
@@ -53,7 +54,18 @@ class Vue(Gtk.Application):
         vue.connect("web-process-terminated", self._plantage)
         self.derniere_erreur = None
         self.echoue = False
-        fen.set_child(vue)
+        # Bouton Quitter par-dessus la page, en haut a droite (coin libre de
+        # la vue 3D) : sans clavier, c'est la seule sortie. Meme effet
+        # qu'Echap : le lanceur arrete bras_main.py et ramene les options.
+        quitter = Gtk.Button(label="Quitter", halign=Gtk.Align.END,
+                             valign=Gtk.Align.START, margin_top=14,
+                             margin_end=14)
+        quitter.add_css_class("osd")
+        quitter.connect("clicked", lambda b: fen.close())
+        superpose = Gtk.Overlay()
+        superpose.set_child(vue)
+        superpose.add_overlay(quitter)
+        fen.set_child(superpose)
 
         touches = Gtk.EventControllerKey()
         touches.connect("key-pressed", self._touche, fen)
