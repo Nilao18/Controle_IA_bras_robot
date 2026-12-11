@@ -59,6 +59,9 @@ class _Etat:
         self.mesures = {}         # x, y, distance, R, Z, pince
         self.reglages = {}        # molettes posees depuis la page
         self.disposition = "auto" # page : "portrait", "paysage" ou "auto"
+        # Levee a la premiere demande ?apres=N : la page a fini de se
+        # construire et suit les poses. Voir Visualiseur.attendre_page.
+        self.page_vivante = threading.Event()
 
     def lire(self) -> dict:
         with self.verrou:
@@ -161,6 +164,7 @@ class _Handler(SimpleHTTPRequestHandler):
             requete = parse_qs(urlparse(self.path).query)
             apres = requete.get("apres", [None])[0]
             if apres is not None and apres.lstrip("-").isdigit():
+                _etat.page_vivante.set()
                 etat = _etat.lire_apres(int(apres))
             else:
                 etat = _etat.lire()
@@ -253,6 +257,12 @@ class Visualiseur:
         if not silencieux:
             print(f"simulateur servi sur {url}")
         return url
+
+    def attendre_page(self, delai: float) -> bool:
+        """Attend qu'une page du simulateur suive les poses, au plus `delai`
+        secondes. Le signe : sa premiere demande ?apres=N, qu'elle n'emet
+        qu'une fois sa scene construite. Vrai si elle est la."""
+        return _etat.page_vivante.wait(delai)
 
     def arreter(self) -> None:
         if self.serveur:

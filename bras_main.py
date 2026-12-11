@@ -2580,6 +2580,16 @@ def principal(args) -> int:
         print("servos non pilotes (ajouter --servos)")
 
     regler_exposition(main)
+    if visu is not None and args.attendre_page > 0:
+        # La calibration se guide a l'ecran : la lancer avant que la page
+        # s'affiche, c'est faire tenir la pose a quelqu'un qui ne voit pas
+        # encore les consignes.
+        print(f"attente de la page du simulateur (au plus "
+              f"{args.attendre_page:.0f} s)...", flush=True)
+        if visu.attendre_page(args.attendre_page):
+            print("page affichee")
+        else:
+            print("pas de page au bout du delai : calibration quand meme")
     cal = calibrer(main, visu, ecran=ecran)
 
     print()
@@ -3036,6 +3046,10 @@ if __name__ == "__main__":
     p.add_argument("--device", type=int, default=-1,
                    help="numero /dev/videoN ; -1 pour chercher automatiquement")
     p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--attendre-page", type=float, default=0, metavar="S",
+                   help="avec --serveur : attendre, au plus S secondes, "
+                        "qu'une page du simulateur soit affichee avant la "
+                        "calibration (0 : ne pas attendre)")
     dispo = p.add_mutually_exclusive_group()
     dispo.add_argument("--portrait", dest="disposition", action="store_const",
                        const="portrait",

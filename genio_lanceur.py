@@ -42,6 +42,7 @@ VUE = os.path.join(DEPOT, "genio_vue.py")
 JOURNAL = os.path.expanduser("~/bras_genio.log")
 JOURNAL_VUE = os.path.expanduser("~/bras_genio_vue.log")
 PORT = 8080
+ATTENTE_PAGE_S = 90
 
 # La bibliotheque Mali de MediaTek est installee a l'ecart : rien ne la
 # charge sans ce chemin, et tout retombe sur Mesa, donc sur le CPU.
@@ -233,7 +234,11 @@ class Lanceur(Gtk.Application):
 
     # -- commandes --------------------------------------------------------
     def commande_bras(self):
+        # --attendre-page : la calibration attend que le simulateur soit a
+        # l'ecran, sinon elle commence pendant le chargement (15 s mesurees
+        # le 10/12) et echoue faute de consignes visibles.
         cmd = [PYTHON_BRAS, "-u", PROGRAMME, "--serveur", "--sans-ecran",
+               "--attendre-page", str(ATTENTE_PAGE_S),
                "--port", str(PORT), "--fils", str(int(self.fils.get_value()))]
         drapeau = DISPOSITIONS[self.dispo.get_selected()][1]
         if drapeau:
