@@ -427,6 +427,17 @@ def _nom_v4l2(n: int) -> str:
 ENCODEURS = ("venus", "vidc", "iris", "qcom", "codec", "decoder", "encoder")
 CAMERAS = ("arducam", "uvc", "usb", "camera", "webcam", "imx", "ov")
 
+# Mise au point de l'InnoMaker U20CAM-8MP-AF (IMX319). Sa plage est 200 a 860,
+# et 200 est la bonne valeur a notre distance de travail : son autofocus a
+# detection de phase, laisse libre six secondes sur la scene reelle, ne bouge
+# pas de cette borne. Ce n'est donc pas un pis-aller, c'est son choix.
+# Une camera sans autofocus ignore ce reglage sans rien casser.
+FOCUS = 200
+
+# Plafond de chauffe. On n'attend pas ce delai : on attend que la luminosite
+# se stabilise, et ce plafond ne sert que si elle ne se stabilise jamais.
+CHAUFFE_MAX_S = 4.0
+
 
 def pas_exposition(main, cible, lo, hi) -> bool:
     """UN seul pas d'exposition, sans attente ni image jetee.
@@ -975,7 +986,7 @@ class FilCapture(threading.Thread):
 
 class Main:
     def __init__(self, device=-1, largeur=640, hauteur=480,
-                 exposition=120, gain=28, flip=0, filee=True):
+                 exposition=120, gain=28, flip=0, filee=True, focus=FOCUS):
         import cv2
         import mediapipe as mp
         self.cv2, self.mp = cv2, mp
@@ -986,8 +997,6 @@ class Main:
         if device < 0:
             device = trouver_camera(largeur, hauteur)
         self.device = device
-        # auto_exposure=1 veut dire MANUEL en V4L2 ; 3 veut dire automatique.
-        self.ctrl(auto_exposure=1, exposure_time_absolute=exposition, gain=gain)
 
         self.cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
         self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
@@ -996,6 +1005,7 @@ class Main:
         self.cap.set(cv2.CAP_PROP_FPS, 30)
         if not self.cap.isOpened():
             raise SystemExit(f"impossible d'ouvrir /dev/video{device}")
+        self.reglages_camera(exposition, gain, focus)
 
         # confiance de suivi basse : on prefere un point un peu bruite a une
         # perte de la main, que le filtre rattrape de toute facon
@@ -1035,6 +1045,52 @@ class Main:
         self.travee_b = None
         self.lum = 0.0           # luminosite moyenne de la derniere image
         self.reglages_expo = 0   # nombre de rattrapages d'exposition
+
+    def reglages_camera(self, exposition, gain, focus) -> None:
+        """Regle la camera APRES l'ouverture, puis la laisse chauffer.
+
+        Deux pieges, tous les deux payes comptant sur l'IMX319 :
+
+        - ouvrir le peripherique REMET LES CONTROLES A LEUR DEFAUT. Les
+          ecrire avant VideoCapture, comme faisait ce code, ne sert donc a
+          rien : l'exposition manuelle etait effacee a l'ouverture.
+        - les premieres images sortent pendant que le capteur etablit son
+          exposition. Mesurer ou detecter dessus donne n'importe quoi. J'ai
+          conclu trois fois de suite que l'image etait floue alors qu'elle
+          etait seulement prise trop tot : 17 de nettete apres 0,25 s,
+          216 sur la meme scene au meme focus apres quelques secondes.
+
+        `ctrl` est silencieux sur un controle absent : les reglages propres
+        a l'autofocus ne genent pas une camera a focale fixe.
+        """
+        self.ctrl(white_balance_automatic=0,
+                  auto_exposure=1,               # 1 = MANUEL en V4L2, 3 = auto
+                  exposure_time_absolute=exposition,
+                  gain=gain,
+                  # a 1 la camera s'autorise a baisser la cadence pour
+                  # allonger la pose ; c'est elle qui decide, pas nous
+                  exposure_dynamic_framerate=0,
+                  focus_automatic_continuous=0,
+                  focus_absolute=focus,
+                  zoom_absolute=100)             # 100 = pas de recadrage
+
+        # On attend que la luminosite cesse de deriver, plutot que de parier
+        # sur un delai : la camera dit elle-meme quand elle est prete.
+        t0, precedente, stables = time.time(), None, 0
+        while time.time() - t0 < CHAUFFE_MAX_S:
+            ok, img = self.cap.read()
+            if not ok or img is None or not img.size:
+                continue
+            lum = float(img[::8, ::8].mean())
+            if precedente is not None and abs(lum - precedente) < 0.5:
+                stables += 1
+                if stables >= 5:
+                    break
+            else:
+                stables = 0
+            precedente = lum
+        print("camera prete en %.1f s (luminosite %.0f, focus %d)"
+              % (time.time() - t0, precedente or 0.0, focus))
 
     def ctrl(self, **valeurs) -> None:
         """Ecrit des controles V4L2. Silencieux si l'outil ou le controle manque."""
@@ -2523,7 +2579,7 @@ def principal(args) -> int:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     r = dict(REGLAGES)
     main = Main(device=args.device, flip=REGLAGES["flip"],
-                filee=not args.capture_directe)
+                filee=not args.capture_directe, focus=args.focus)
 
     if args.mesure:
         return diagnostic(main, args.port)
@@ -3033,6 +3089,9 @@ if __name__ == "__main__":
                    help="ecrire ~/bras_main.jpg annote chaque seconde")
     p.add_argument("--mesure", action="store_true",
                    help="afficher les mesures brutes de la camera, sans rien piloter")
+    p.add_argument("--focus", type=int, default=FOCUS,
+                   help="focus_absolute de la camera, 200 a 860 sur l'IMX319"
+                        " (defaut %d)" % FOCUS)
     p.add_argument("--device", type=int, default=-1,
                    help="numero /dev/videoN ; -1 pour chercher automatiquement")
     p.add_argument("--port", type=int, default=8080)
