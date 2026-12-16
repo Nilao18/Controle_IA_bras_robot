@@ -439,6 +439,41 @@ FOCUS = 200
 CHAUFFE_MAX_S = 4.0
 
 
+def plafond_pose(main, lo, hi, cible):
+    """Plus longue pose qui eclaircit encore l'image : mesuree, pas supposee.
+
+    Au-dela d'un certain temps de pose la camera ne suit plus - elle tronque
+    silencieusement, sans doute a la periode de trame - et la luminosite
+    cesse de repondre. Releve sur l'IMX319 le 16 decembre : de 1068 a 2595
+    la luminosite montait, de 2595 a 10000 plus du tout (82 puis 88, c'est
+    du bruit). La boucle de rattrapage poussait donc jusqu'a la butee sans
+    rien gagner, et une pose inutilement longue, c'est du flou de bouge sur
+    une main qui bouge - exactement ce que la detection supporte le moins.
+
+    On double la pose tant que la luminosite gagne au moins 8 %. Le dernier
+    palier qui a paye est le plafond. Independant de l'unite du controle,
+    qui n'est pas documentee sur ce capteur.
+    """
+    e = min(max(lo, hi // 20), hi)
+    main.ctrl(exposure_time_absolute=e)
+    time.sleep(0.25); main.vider(6)
+    lum = main.luminosite(4)
+    plafond = e
+    while e < hi:
+        suivant = min(hi, e * 2)
+        if suivant == e:
+            break
+        main.ctrl(exposure_time_absolute=suivant)
+        time.sleep(0.25); main.vider(6)
+        apres = main.luminosite(4)
+        if apres < lum * 1.08:
+            break                      # la pose ne paie plus
+        e, lum, plafond = suivant, apres, suivant
+        if lum >= cible:
+            break                      # inutile d'aller plus loin
+    return max(lo, plafond)
+
+
 def pas_exposition(main, cible, lo, hi) -> bool:
     """UN seul pas d'exposition, sans attente ni image jetee.
 
@@ -458,16 +493,38 @@ def pas_exposition(main, cible, lo, hi) -> bool:
     """
     if main.expo_courante is None or main.lum <= 2.0:
         return False
+    gmin, gmax = main.gain_bornes or (0, 0)
+    pas_gain = max(2, (gmax - gmin) // 10)
+
+    # Trop clair avec du gain en banque : on rend le gain AVANT de raccourcir
+    # la pose. Une pose courte ne coute rien, le gain coute du bruit.
+    if (main.gain_bornes is not None and main.lum > cible + 8
+            and main.gain_courant > gmin):
+        main.gain_courant = max(gmin, main.gain_courant - pas_gain)
+        main.ctrl(gain=main.gain_courant)
+        return True
+
     facteur = _borne(cible / main.lum, 0.75, 1.35)      # un pas mesure
     suivant = int(_borne(round(main.expo_courante * facteur), lo, hi))
-    if suivant == main.expo_courante:
+    if suivant != main.expo_courante:
+        main.ctrl(exposure_time_absolute=suivant)
+        main.expo_courante = suivant
+        return True
+
+    # La pose est en butee. Sans ce qui suit, cette fonction renvoyait False
+    # indefiniment et laissait l'image sombre avec le gain a zero : c'est ce
+    # qui s'est passe le 16 decembre, pose a 10000 et gain a 0 pendant que la
+    # luminosite stagnait a 85. Le gain prend donc le relais - il ajoute du
+    # bruit, que la detection supporte bien mieux que le flou de bouge.
+    if (main.gain_bornes is None or main.lum >= cible - 8
+            or suivant < hi or main.gain_courant >= gmax):
         return False
-    main.ctrl(exposure_time_absolute=suivant)
-    main.expo_courante = suivant
+    main.gain_courant = min(gmax, main.gain_courant + pas_gain)
+    main.ctrl(gain=main.gain_courant)
     return True
 
 
-def regler_exposition(main, cible=100.0, bavard=True):
+def regler_exposition(main, cible=None, bavard=True):
     """Amene la luminosite moyenne sur la cible par correction proportionnelle.
 
     Hors saturation la luminosite est a peu pres proportionnelle au temps de
@@ -479,6 +536,10 @@ def regler_exposition(main, cible=100.0, bavard=True):
     manuel : une exposition qui varie en pleine demonstration ferait respirer
     la detection.
     """
+    # Meme cible qu'en pilotage : le demarrage visait 100 et la boucle 112,
+    # si bien qu'elle repartait aussitot a la hausse apres le reglage initial.
+    if cible is None:
+        cible = float(REGLAGES["cible_luminosite"])
     be = main.bornes("exposure_time_absolute")
     if be is None:
         if bavard:
@@ -492,6 +553,16 @@ def regler_exposition(main, cible=100.0, bavard=True):
     main.ctrl(auto_exposure=1, backlight_compensation=0)
     if bg is not None:
         main.ctrl(gain=gain)
+
+    # La butee annoncee par la camera n'est pas la pose utile : on mesure
+    # jusqu'ou la pose eclaircit encore, et on s'arrete la. Au-dela, la
+    # luminosite ne repond plus et on n'ajoute que du flou de bouge.
+    hi_utile = plafond_pose(main, lo, hi, cible)
+    if hi_utile < hi:
+        if bavard:
+            print("pose utile plafonnee a %d (la camera annonce %d, mais"
+                  " au-dela la luminosite ne repond plus)" % (hi_utile, hi))
+        hi = hi_utile
 
     def mesurer(e):
         main.ctrl(exposure_time_absolute=int(e))
@@ -512,10 +583,13 @@ def regler_exposition(main, cible=100.0, bavard=True):
         e = suivant
         lum = mesurer(e)
 
-    # encore trop sombre a fond de course : on monte le gain par paliers
+    # Encore trop sombre une fois la pose a son plafond utile : le gain prend
+    # le relais. La condition portait sur `e >= hi` avec hi = la butee de la
+    # camera ; le demarrage s'arretant bien avant, elle n'etait jamais vraie
+    # et le gain restait a zero quoi qu'il arrive.
     if bg is not None:
-        while lum < cible - 20 and e >= hi and gain < bg[1]:
-            gain = min(bg[1], gain + max(5, (bg[1] - bg[0]) // 5))
+        while lum < cible - 8 and e >= hi and gain < bg[1]:
+            gain = min(bg[1], gain + max(2, (bg[1] - bg[0]) // 10))
             main.ctrl(gain=gain)
             time.sleep(0.2)
             main.vider(6)
@@ -523,6 +597,7 @@ def regler_exposition(main, cible=100.0, bavard=True):
 
     # retenus pour les pas progressifs de la boucle de pilotage
     main.expo_courante, main.expo_bornes = e, (lo, hi)
+    main.gain_courant, main.gain_bornes = gain, bg
 
     if bavard:
         print("exposition %d (sur %d-%d), gain %d -> luminosite %.0f / 255"
@@ -1021,6 +1096,8 @@ class Main:
         self.ms_detection = 0.0
         self.expo_courante = None     # temps de pose en cours, pour les pas
         self.expo_bornes = (1, 5000)
+        self.gain_courant = 0         # gain analogique en cours
+        self.gain_bornes = None       # (min, max), ou None si pas de controle
         self.objectif = charger_objectif()
         self.etendue = None      # allongement des doigts
         self.fil = None
