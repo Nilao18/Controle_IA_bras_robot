@@ -157,26 +157,36 @@ def balayage(a) -> int:
     print("  hauteur definitive. Une mise au point reglee sur autre chose, a")
     print("  une autre distance, ne vaudra rien.")
     print("\n  balayage de la mise au point, ne bouge rien devant la camera")
-    print("  %8s %12s" % ("focus", "nettete"))
+    print("  %8s %8s %12s" % ("demande", "obtenu", "nettete"))
 
-    resultats = []
+    resultats, ecarts = [], []
     pas = max(1, (FOCUS_MAX - FOCUS_MIN) // max(1, a.pas - 1))
     for f in range(FOCUS_MIN, FOCUS_MAX + 1, pas):
         v4l2(a.periph, focus_absolute=f)
-        time.sleep(0.25)             # le moteur doit arriver
-        vider(cap)
+        time.sleep(0.5)              # le moteur doit arriver, et le flux suivre
+        vider(cap, 8)
         ok, img = cap.read()
         if not ok:
             print("  lecture echouee a focus=%d" % f)
             continue
+        relu = lire_controle(a.periph, "focus_absolute")
+        if relu != f:
+            ecarts.append((f, relu))
         s = nettete(img)
         resultats.append((f, s))
-        print("  %8d %12.1f" % (f, s), end="")
-        print(" %s" % ("#" * min(60, int(s / 5))))
+        print("  %8d %8s %12.1f %s"
+              % (f, "" if relu == f else "->%s" % relu, s,
+                 "#" * min(60, int(s / 5))))
 
     if not resultats:
         cap.release()
         raise SystemExit("aucune mesure")
+
+    if ecarts:
+        print("\n  ATTENTION : %d valeurs n'ont pas ete prises par le pilote."
+              % len(ecarts))
+        print("  L'objectif n'a donc pas bouge comme demande, et ce balayage")
+        print("  ne veut rien dire. Utilise --auto.")
 
     meilleur = max(resultats, key=lambda x: x[1])
     pire = min(resultats, key=lambda x: x[1])[1]
@@ -202,6 +212,55 @@ def balayage(a) -> int:
         import cv2
         cv2.imwrite(a.sortie, img)
         print("  image a cette mise au point : %s" % a.sortie)
+    cap.release()
+    return 0
+
+
+def auto(a) -> int:
+    """Laisser l'autofocus trouver, lire sa valeur, puis la figer.
+
+    C'est la bonne methode, et j'avais commence par la mauvaise. Le module
+    a un autofocus a detection de phase : il sait ou est le plan net bien
+    mieux qu'un balayage a l'aveugle. On le laisse donc travailler sur la
+    scene reelle, on RELIT focus_absolute pour savoir ce qu'il a choisi, et
+    on fige cette valeur. Reproductible, et instantane.
+
+    L'autofocus ne travaille que pendant que le flux tourne : il faut donc
+    lire des images en continu, pas seulement attendre.
+    """
+    import cv2
+
+    cap, _ = ouvrir(a.periph, *a.taille)
+    v4l2(a.periph, focus_automatic_continuous=1)
+    print("\n  autofocus actif. Place la scene comme en service et ne bouge")
+    print("  plus pendant %.0f secondes." % a.duree)
+
+    t0, suivi, prochain = time.time(), [], 0.0
+    while time.time() - t0 < a.duree:
+        cap.read()
+        if time.time() - t0 >= prochain:
+            prochain += 0.3
+            v = lire_controle(a.periph, "focus_absolute")
+            if v is not None and (not suivi or suivi[-1] != v):
+                suivi.append(v)
+                print("    %4.1f s : focus_absolute = %d" % (time.time() - t0, v))
+
+    v4l2(a.periph, focus_automatic_continuous=0)
+    vider(cap, 10)
+    fige = lire_controle(a.periph, "focus_absolute")
+    ok, img = cap.read()
+
+    print("\n  autofocus coupe, valeur figee : focus_absolute = %s" % fige)
+    if len(suivi) <= 1:
+        print("  L'autofocus n'a jamais fait bouger la valeur. Soit la scene")
+        print("  etait deja nette, soit le pilote ne reflete pas sa position.")
+    if ok:
+        print("  nettete a cette valeur : %.1f" % nettete(img))
+        print(diagnostic(img))
+        cv2.imwrite(a.sortie, img)
+        print("  image : %s" % a.sortie)
+    print("\n  Pour la reutiliser sans autofocus :")
+    print("    python3 mesurer_champ.py --focus %s" % fige)
     cap.release()
     return 0
 
@@ -267,6 +326,11 @@ if __name__ == "__main__":
     p.add_argument("--periph", default=PERIPH, help="defaut %s" % PERIPH)
     p.add_argument("--definition", dest="taille", type=taille,
                    default=(1920, 1080), help="defaut 1920x1080")
+    p.add_argument("--auto", action="store_true",
+                   help="laisser l'autofocus trouver, lire sa valeur, la figer"
+                        " - la methode a privilegier")
+    p.add_argument("--duree", type=float, default=6.0,
+                   help="secondes laissees a l'autofocus (defaut 6)")
     p.add_argument("--balayage", action="store_true",
                    help="parcourir focus_absolute et trouver le plus net")
     p.add_argument("--pas", type=int, default=15,
@@ -285,6 +349,8 @@ if __name__ == "__main__":
 
     if a.champ is not None:
         sys.exit(champ(a))
+    if a.auto:
+        sys.exit(auto(a))
     if a.balayage:
         sys.exit(balayage(a))
     sys.exit(capture(a))
