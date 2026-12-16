@@ -91,19 +91,53 @@ def ouvrir(periph: str, largeur: int, hauteur: int):
     return cap, obtenu
 
 
-def nettete(img) -> float:
-    """Variance du laplacien sur la bande centrale.
+def nettete(img, tuiles: int = 6) -> float:
+    """Netteté : moyenne du quart le plus detaille de l'image, par tuiles.
 
-    Bande centrale et non image entiere : les bords sont les moins nets de
-    tout objectif, et les y inclure diluerait l'ecart entre deux mises au
-    point. A definition constante, cette mesure classe correctement.
+    La premiere version prenait la bande centrale, au motif que les bords
+    sont les moins nets de tout objectif. Vrai, et inutile : sur la premiere
+    scene d'essai le centre tombait sur un tee-shirt blanc uni, qui n'a
+    aucun detail a rendre net. Le balayage a donc mesure la nettete d'un
+    tee-shirt et rendu une courbe plate entre 3 et 5, alors que l'image
+    etait parfaitement nette.
+
+    On decoupe donc en tuiles et on ne garde que le quart le plus detaille :
+    la mesure va chercher le detail la ou il se trouve, au lieu de parier
+    sur sa position. Toujours a definition constante - une variance de
+    laplacien ne se compare pas d'une definition a l'autre.
     """
     import cv2
 
-    h, w = img.shape[:2]
-    c = img[h // 4:3 * h // 4, w // 4:3 * w // 4]
-    g = cv2.cvtColor(c, cv2.COLOR_BGR2GRAY)
-    return float(cv2.Laplacian(g, cv2.CV_64F).var())
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    h, w = g.shape
+    vals = []
+    for i in range(tuiles):
+        for j in range(tuiles):
+            t = g[i * h // tuiles:(i + 1) * h // tuiles,
+                  j * w // tuiles:(j + 1) * w // tuiles]
+            vals.append(cv2.Laplacian(t, cv2.CV_64F).var())
+    vals.sort()
+    k = max(1, len(vals) // 4)
+    return float(sum(vals[-k:]) / k)
+
+
+def diagnostic(img) -> str:
+    """Dit si la scene se prete a une mesure de nettete.
+
+    Une scene trop sombre, ou sans aucun detail, rend un balayage
+    ininterpretable - et c'est arrive avant qu'on ne s'en apercoive.
+    """
+    import cv2
+
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    moy, sombre, clair = g.mean(), (g < 16).mean(), (g > 240).mean()
+    msg = "  scene : luminance moyenne %.0f, %.0f %% de noir, %.0f %% de blanc" \
+          % (moy, 100 * sombre, 100 * clair)
+    if moy < 40:
+        msg += "\n  TROP SOMBRE : augmente --exposition, le balayage ne vaudra rien."
+    elif clair > 0.15:
+        msg += "\n  BEAUCOUP DE BLANC BRULE : baisse --exposition."
+    return msg
 
 
 def vider(cap, n: int = 5):
@@ -115,6 +149,13 @@ def vider(cap, n: int = 5):
 
 def balayage(a) -> int:
     cap, _ = ouvrir(a.periph, *a.taille)
+    vider(cap, 10)
+    ok, img = cap.read()
+    if ok:
+        print(diagnostic(img))
+    print("\n  Vise la scene de TRAVAIL - le plateau et ses composants - a la")
+    print("  hauteur definitive. Une mise au point reglee sur autre chose, a")
+    print("  une autre distance, ne vaudra rien.")
     print("\n  balayage de la mise au point, ne bouge rien devant la camera")
     print("  %8s %12s" % ("focus", "nettete"))
 
@@ -130,14 +171,22 @@ def balayage(a) -> int:
             continue
         s = nettete(img)
         resultats.append((f, s))
-        print("  %8d %12.1f %s" % (f, s, "#" * int(s / 20)))
+        print("  %8d %12.1f" % (f, s), end="")
+        print(" %s" % ("#" * min(60, int(s / 5))))
 
     if not resultats:
         cap.release()
         raise SystemExit("aucune mesure")
 
     meilleur = max(resultats, key=lambda x: x[1])
+    pire = min(resultats, key=lambda x: x[1])[1]
     print("\n  meilleure nettete a focus_absolute = %d" % meilleur[0])
+    if meilleur[1] < 3.0 * max(pire, 1e-6):
+        print("  COURBE TROP PLATE pour conclure : le meilleur ne vaut que"
+              " %.1f fois le pire." % (meilleur[1] / max(pire, 1e-6)))
+        print("  Vise quelque chose de texture - une page imprimee, des"
+              " composants -")
+        print("  et verifie la ligne 'scene' ci-dessus.")
     if meilleur[0] in (FOCUS_MIN, FOCUS_MAX):
         print("  ATTENTION : l'optimum est sur une BORNE de la plage.")
         print("  La vraie mise au point est probablement hors d'atteinte :")
