@@ -13,6 +13,7 @@
 !servos_zero.py
 !inclinaison_duo.py
 !marteau.py
+!mesurer_champ.py
 !sonder_affichage.py
 !sonder_carte.py
 !capture_definitions.py
