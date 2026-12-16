@@ -220,6 +220,13 @@ def principal(a) -> int:
                 if precedents is not None and precedents.shape == coins.shape:
                     bouge = float(np.abs(coins - precedents).mean())
                 precedents = coins.copy()
+                # Deux images suffisent. Il en fallait trois, soit pres de
+                # 200 ms d'immobilite a moins de 0,3 px : a 1 px par
+                # millimetre a cette distance, cela demandait de tenir la
+                # camera a un quart de millimetre pres. Infaisable a main
+                # levee, et inutile - ce n'est pas le mouvement ENTRE deux
+                # images qui floute, c'est le mouvement PENDANT la pose, et
+                # la pose est dix fois plus courte que la periode de trame.
                 calmes = calmes + 1 if (bouge is not None
                                         and bouge < a.immobile) else 0
                 p = coins.reshape(-1, 2)
@@ -234,9 +241,11 @@ def principal(a) -> int:
                 if not neuf:
                     etat = ("deja vu ainsi - deplace le damier, "
                             "ou incline-le autrement")
-                elif calmes < 3:
+                elif calmes < 2:
                     etat = ("immobilise le damier  (%s)"
-                            % ("%.2f px" % bouge if bouge is not None else "..."))
+                            % ("%.1f px, il en faut moins de %.1f"
+                               % (bouge, a.immobile)
+                               if bouge is not None else "..."))
                 elif t - dernier < 0.6:
                     etat = "..."
                 else:
@@ -403,7 +412,7 @@ if __name__ == "__main__":
                    help="deplacement mini entre deux vues, en fraction d'image")
     p.add_argument("--forme", type=float, default=0.07,
                    help="changement mini d'encombrement, en fraction d'image")
-    p.add_argument("--immobile", type=float, default=0.30,
+    p.add_argument("--immobile", type=float, default=2.0,
                    help="deplacement maxi d'un coin entre deux images, en px")
     p.add_argument("--manuel", action="store_true",
                    help="ne pas toucher a l'exposition de la camera")
