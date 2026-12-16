@@ -121,6 +121,14 @@ def principal(a) -> int:
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     print("vue camera : http://<adresse de la carte>:%d/\n" % a.port)
 
+    if a.device < 0:
+        try:
+            from bras_main import trouver_camera
+            a.device = trouver_camera(a.largeur, a.hauteur)
+        except Exception:
+            a.device = 0
+            print("auto-detection indisponible, on prend /dev/video0")
+
     cap = cv2.VideoCapture(a.device, cv2.CAP_V4L2)
     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, a.largeur)
@@ -135,7 +143,27 @@ def principal(a) -> int:
     if not a.manuel:
         os.system("v4l2-ctl -d /dev/video%d --set-ctrl=auto_exposure=3"
                   " >/dev/null 2>&1" % a.device)
-        time.sleep(0.8)
+
+    # LA MISE AU POINT, ELLE, DOIT ETRE CELLE DU SERVICE. Ouvrir le
+    # peripherique remet les controles a leur defaut - sur l'IMX319
+    # focus_absolute repart a 550 alors que bras_main travaille a 200. Or la
+    # mise au point change la distance focale effective : calibrer a une
+    # valeur et piloter a une autre donnerait un fx faux, c'est-a-dire
+    # precisement l'erreur que cette calibration doit corriger. On fige donc
+    # le meme focus qu'en service, et l'autofocus reste coupe pour qu'il ne
+    # derive pas d'une vue a l'autre.
+    os.system("v4l2-ctl -d /dev/video%d --set-ctrl="
+              "focus_automatic_continuous=0,focus_absolute=%d"
+              " >/dev/null 2>&1" % (a.device, a.focus))
+    print("mise au point figee a focus_absolute=%d (celle du pilotage)"
+          % a.focus)
+
+    # et on laisse la camera etablir son exposition avant la premiere vue :
+    # les premieres images sortent pendant qu'elle se reveille, et des coins
+    # cherches la-dessus sont des coins mal places.
+    t0 = time.time()
+    while time.time() - t0 < 2.0:
+        cap.read()
 
     # grille des coins dans le repere du damier, en millimetres
     grille = np.zeros((COINS[0] * COINS[1], 3), np.float32)
@@ -361,7 +389,11 @@ def principal(a) -> int:
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--device", type=int, default=0)
+    p.add_argument("--device", type=int, default=-1,
+                   help="numero de /dev/videoN ; -1 = detection automatique")
+    p.add_argument("--focus", type=int, default=200,
+                   help="focus_absolute pendant la calibration. DOIT etre"
+                        " celui du pilotage, sinon fx sera faux (defaut 200)")
     p.add_argument("--largeur", type=int, default=640)
     p.add_argument("--hauteur", type=int, default=480)
     p.add_argument("--vues", type=int, default=20)
