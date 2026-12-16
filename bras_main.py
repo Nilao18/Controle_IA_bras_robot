@@ -327,6 +327,15 @@ REGLAGES = {
     # Plafond GLOBAL, applique en plus des limites par axe ci-dessous. Sert
     # a brider l'ensemble d'un coup de curseur sans toucher aux valeurs
     # materielles.
+    # Plafond impose au temps de pose, 0 = celui mesure au demarrage. Le
+    # levier contre le flou de bouge : une main qui bouge vite se brouille
+    # pendant la pose, MediaPipe la perd, et le bras s'arrete net avant de
+    # rattraper d'un coup - ce qui se ressent comme de la latence alors que
+    # c'est une rupture de detection. Baisser ce plafond raccourcit la pose
+    # et fige la main ; le gain prend automatiquement le relais pour
+    # maintenir la luminosite, au prix de bruit. Le bruit gene beaucoup
+    # moins la detection que le flou.
+    "pose_max": 0.0,
     "vitesse_max_deg_s": 300.0,
 
     # Vitesses et accelerations par axe, identiques a celles du sketch du
@@ -369,7 +378,7 @@ MOLETTES = ("deprojection", "cartesien",
             "redressement", "pince_binaire",
             "veille_poing", "veille_paume",
             "pince_seuil_bas", "pince_seuil_haut",
-            "rattrapage", "ancre_rattrapage", "acceleration",
+            "rattrapage", "ancre_rattrapage", "acceleration", "pose_max",
             "x_min", "x_max", "y_min", "y_max")
 
 
@@ -2873,6 +2882,8 @@ def principal(args) -> int:
                             and t - dernier_expo > r["expo_periode_mini_s"]):
                         dernier_expo = t
                         lo, hi = main.expo_bornes
+                        if r["pose_max"] > 0:
+                            hi = max(lo, min(hi, int(r["pose_max"])))
                         if pas_exposition(main, r["cible_luminosite"], lo, hi):
                             main.reglages_expo += 1
                             print("  luminosite %.0f -> exposition %d"
