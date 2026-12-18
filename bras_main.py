@@ -178,7 +178,7 @@ REGLAGES = {
     # main est posee et immobile. `placement` n'est plus qu'un filet de
     # securite, `mini` le temps laisse pour lire la consigne et changer de
     # pose, `stable` la duree d'immobilite exigee.
-    "calibration_placement_s": 8.0,
+    "calibration_placement_s": 6.0,
     "calibration_mini_s": 1.2,
     "calibration_stable_s": 0.5,
     "calibration_mesure_s": 1.5,
