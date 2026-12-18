@@ -178,6 +178,13 @@ REGLAGES = {
     # main est posee et immobile. `placement` n'est plus qu'un filet de
     # securite, `mini` le temps laisse pour lire la consigne et changer de
     # pose, `stable` la duree d'immobilite exigee.
+    # Seuils d'immobilite de la main. Ils etaient en dur dans la boucle.
+    # Les trois doivent etre tenus en meme temps pendant `stable` secondes :
+    # derive de la taille apparente, derive de la position, et etendue (qui
+    # attrape un tremblement regulier, lequel annule la derive).
+    "calib_derive_travee": 0.020,
+    "calib_derive_xy": 0.0060,
+    "calib_etendue": 0.080,
     "calibration_placement_s": 6.0,
     "calibration_mini_s": 1.2,
     "calibration_stable_s": 0.5,
@@ -1468,6 +1475,10 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
         print("      %s" % detail)
         debut, fin = time.time(), time.time() + attente
         fenetre, prochaine, prete = [], 0.0, False
+        # On retient le MEILLEUR moment de la phase. Sans cela, un echec ne
+        # dit pas de combien on a manque, ni lequel des trois criteres a
+        # bloque : on en est reduit a deviner, et a regler au hasard.
+        minima, prochain_bilan = [9e9, 9e9, 9e9], 0.0
         while time.time() < fin:
             m = main.lire()
             t = time.time()
@@ -1507,9 +1518,19 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
             # rejeter un tremblement (~10 %).
             etendue = max((max(c) - min(c)) / max(abs(sum(c) / len(c)), 1e-6)
                           for c in (col[1], col[4]))
-            if (max(derive(col[1], True), derive(col[4], True)) < 0.02
-                    and max(derive(col[2], False), derive(col[3], False)) < 0.006
-                    and etendue < 0.08):
+            d_travee = max(derive(col[1], True), derive(col[4], True))
+            d_xy = max(derive(col[2], False), derive(col[3], False))
+            mesures = (d_travee, d_xy, etendue)
+            seuils = (REGLAGES["calib_derive_travee"],
+                      REGLAGES["calib_derive_xy"],
+                      REGLAGES["calib_etendue"])
+            minima = [min(a, b) for a, b in zip(minima, mesures)]
+            if t > prochain_bilan:
+                prochain_bilan = t + 0.5
+                print("      travee %.3f/%.3f   xy %.4f/%.4f   etendue %.3f/%.3f"
+                      % (d_travee, seuils[0], d_xy, seuils[1],
+                         etendue, seuils[2]), flush=True)
+            if all(m < s_ for m, s_ in zip(mesures, seuils)):
                 prete = True
                 break
             time.sleep(0.01)
@@ -1517,7 +1538,19 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
             print("   main stable apres %.1f s -- mesure --" % (time.time() - debut),
                   flush=True)
         else:
-            print("   main instable, on mesure quand meme -- mesure --", flush=True)
+            noms = ("travee", "xy", "etendue")
+            seuils = (REGLAGES["calib_derive_travee"],
+                      REGLAGES["calib_derive_xy"],
+                      REGLAGES["calib_etendue"])
+            # lequel a bloque, et de combien : le rapport au seuil dit
+            # directement de quel facteur il faudrait le desserrer
+            detail = "  ".join(
+                "%s %.4f (%.1fx le seuil)" % (n, m, m / s_)
+                for n, m, s_ in zip(noms, minima, seuils) if m < 8e9)
+            print("   main instable, on mesure quand meme -- mesure --",
+                  flush=True)
+            if detail:
+                print("      au mieux : %s" % detail, flush=True)
 
     etape(1, "POSE DE TRAVAIL : main OUVERTE, paume vers la camera",
           "doigts bien ecartes, a la distance ou tu piloteras le plus souvent")
