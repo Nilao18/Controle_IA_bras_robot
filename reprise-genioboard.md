@@ -290,27 +290,67 @@ donc `--attendre-page 90` : la calibration attend la première demande
 
 ## 5. Les chiffres
 
-Mesures du 9/12, main devant la caméra, programme **relancé** avant chaque
-mesure de cadence (voir le piège 8 au §7).
+Main devant la caméra, programme **relancé** avant chaque mesure de cadence
+(voir le piège 8 au §7). Démo complète = simulateur affiché sur la carte
+(WebKit sur le Mali, simulateur sur les A55), 3 fils MediaPipe.
 
-| | UNO Q (A53) | Genio, sans navigateur | Genio, Firefox (CPU) | **Genio, WebKit sur Mali + `taskset`** |
+### Avec la nouvelle caméra (InnoMaker IMX319), 18/12 — chiffres à annoncer
+
+| | UNO Q (A53) | **GenioBoard, démo complète** |
+|---|---|---|
+| cadence | 16,9 img/s | **59,6 img/s** (plafond de la caméra) |
+| tour | — | **15,6-16,4 ms** |
+| détection MediaPipe | 43 ms | **12,3-12,7 ms** |
+| cinématique + collisions | — | **2,3-2,6 ms** |
+| âge de l'image | 19 ms | **29 ms** |
+| simulateur | sur un PC à part | **sur la carte** |
+
+UNO Q : relevé de la session UNO Q, `claude/camera-innomaker-reglages.md`
+(16/12). GenioBoard : un lancement, pièce sombre (gain en butée), deux
+bilans — **à confirmer par un second lancement** avant de l'imprimer.
+
+**La GenioBoard fait tourner la démo complète, simulateur affiché sur la
+carte elle-même, à 3,5 fois la cadence de l'UNO Q**, détection 3,4 fois plus
+rapide. La cadence est désormais plafonnée par la caméra (60 img/s), plus par
+le calcul.
+
+À surveiller : un autre lancement du 18/12 (2 fils) a donné un âge d'image de
+**63-73 ms**, non expliqué — peut-être un recalage d'exposition en cours. Une
+mesure de plus tranchera.
+
+### Avec l'ancienne caméra (Arducam IMX462), 9/12
+
+| | UNO Q (A53) | Genio, sans navigateur | Genio, Firefox (CPU) | Genio, WebKit sur Mali + `taskset` |
 |---|---|---|---|---|
-| cadence | 15 img/s | 59,5 img/s | inpilotable | **46,7 img/s** |
-| tour | 76 ms | 15-17 ms | 48-54 ms | **20-21 ms** |
-| détection MediaPipe | 58-61 ms | 12-13 ms | 36-42 ms | **15-16 ms** |
-| cinématique + collisions | 11-13 ms | 2,4 ms | 8-9 ms | **3,5-4 ms** |
-| simulateur | sur un PC à part | — | sur la carte | **sur la carte** |
+| cadence | 15 img/s | 59,5 img/s | inpilotable | 46,7 img/s |
+| tour | 76 ms | 15-17 ms | 48-54 ms | 20-21 ms |
+| détection MediaPipe | 58-61 ms | 12-13 ms | 36-42 ms | 15-16 ms |
+| cinématique + collisions | 11-13 ms | 2,4 ms | 8-9 ms | 3,5-4 ms |
+| simulateur | sur un PC à part | — | sur la carte | sur la carte |
 
-**La GenioBoard fait tourner la démo complète, simulateur affiché sur la carte
-elle-même, à trois fois la cadence de l'UNO Q**, avec une détection presque
-quatre fois plus rapide.
+### Fils MediaPipe : réaccordés le 18/12, on garde 3
 
-Deux réserves à dire avec le chiffre :
+Banc `fils_detection.py` (une seule image, MediaPipe seul, nouvelle caméra) :
 
-- **60 img/s est peut-être le plafond de la caméra**, pas de la carte : le
-  tour sans navigateur (16 ms) correspond juste à 60 img/s.
-- Fils MediaPipe laissés à 3, comme sur l'UNO Q. **Pas encore réaccordés**
-  pour 2 gros + 6 petits cœurs : `fils_detection.py` est fait pour ça.
+| fils | sur les 8 cœurs | sur les deux A78 (`taskset -c 6,7`) |
+|---|---|---|
+| défaut (1) | 30,5 ms | 16,1 ms |
+| 1 | 28,5 ms | 16,4 ms |
+| 2 | 20,0 ms | **9,9 ms** |
+| 3 | 19,3 ms | 50,9 ms |
+| 4 | 16,6 ms | 59,1 ms |
+| 6 | 15,5 ms | — |
+| 8 | 14,8 ms | — |
+
+- **Plus de fils que de cœurs : catastrophe** (3 fils sur 2 cœurs : 50,9 ms).
+  Les fils de calcul s'attendent activement et se volent le processeur.
+- Sans consigne, le système place volontiers MediaPipe sur un A55 (30,5 ms
+  en libre contre 16,1 ms sur un A78).
+- **Mais en démo réelle, 2 et 3 fils se valent** : détection 11,6-14,1 ms
+  avec 2 fils, 12,3-12,7 ms avec 3. L'avantage du banc ne se retrouve pas.
+  Cantonner tout `bras_main.py` aux A78 (`taskset -a -p -c 6,7`) n'apporte
+  rien de net non plus.
+- **Décision : 3 fils**, le réglage déjà validé. Rien ne justifie d'y toucher.
 
 Le NPU n'est **pas** utilisé par MediaPipe en Python. Le faire demanderait
 NeuroPilot (non préinstallé) et une conversion des modèles : un chantier, pas
@@ -421,15 +461,13 @@ Pièges déjà rencontrés, à ne pas refaire :
 
 ### Pistes ouvertes, aucune engagée
 
-- Réaccorder `--fils` (2 gros + 6 petits cœurs) avec `fils_detection.py`,
-  avec la nouvelle caméra.
-- Refaire les chiffres du §5 avec la nouvelle caméra (mesurés avec
-  l'ancienne).
+- Confirmer les chiffres de la nouvelle caméra (§5) par un second lancement,
+  et l'âge d'image de 63-73 ms vu une fois.
 - La piste NPU (NeuroPilot) : chantier, à ne pas promettre.
 
 Faits depuis le 11/12 : écran de démarrage, polices locales (affichage sans
 Internet vérifié sur la carte), bouton Quitter, profils de caméra, **carte
-figée** (ci-dessous).
+figée** (ci-dessous), fils MediaPipe réaccordés (§5 : on garde 3).
 
 ### Mises à jour : la carte est figée (18/12)
 
