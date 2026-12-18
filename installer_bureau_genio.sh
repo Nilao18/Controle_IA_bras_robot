@@ -5,6 +5,7 @@
 # A lancer en utilisateur normal (pas sudo), depuis SSH ou le bureau :
 #   ~/Controle_IA_bras_robot/installer_bureau_genio.sh
 #   ~/Controle_IA_bras_robot/installer_bureau_genio.sh --retirer
+#   ~/Controle_IA_bras_robot/installer_bureau_genio.sh --reactiver-maj
 #
 # Relancable sans risque. Ce qu'il fait, et rien d'autre :
 #   - installe les liaisons GTK 4 et WebKit 6.0 pour le Python du systeme
@@ -12,7 +13,12 @@
 #   - ecrit l'icone ~/Desktop/bras-robot.desktop, marquee sure pour que GNOME
 #     la lance d'un double-clic, et sa copie dans le menu des applications ;
 #   - ecran jamais eteint ni verrouille, carte jamais en veille ;
-#   - session ouverte automatiquement au demarrage (GDM, demande sudo).
+#   - session ouverte automatiquement au demarrage (GDM, demande sudo) ;
+#   - mises a jour automatiques coupees : la carte est figee pour la demo.
+#     unattended-upgrade s'est lance seul six fois le 9/12 en pleine seance,
+#     et une mise a jour peut toucher la bibliotheque Mali ou WebKit, dont le
+#     simulateur depend. On met a jour expres, puis on reverifie le simulateur
+#     sur le GPU (--reactiver-maj remet tout comme Ubuntu le livre).
 set -euo pipefail
 
 DEPOT="$(cd "$(dirname "$0")" && pwd)"
@@ -20,6 +26,9 @@ BUREAU="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
 ICONE="$BUREAU/bras-robot.desktop"
 MENU="$HOME/.local/share/applications/bras-robot.desktop"
 GDM="${GDM_CONF:-/etc/gdm3/custom.conf}"   # remplacable pour les essais
+AUTO_MAJ="${AUTO_MAJ_CONF:-/etc/apt/apt.conf.d/20auto-upgrades}"
+NOTIF="$HOME/.config/autostart/update-notifier.desktop"
+MINUTEURS="apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service"
 
 # Depuis SSH, gsettings et gio ne trouvent pas la session du bureau sans ca.
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
@@ -27,6 +36,16 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user
 if [ "$(id -u)" = 0 ]; then
     echo "a lancer sans sudo (il le demandera lui-meme)" >&2
     exit 1
+fi
+
+if [ "${1:-}" = "--reactiver-maj" ]; then
+    printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' \
+        | sudo tee "$AUTO_MAJ" >/dev/null
+    sudo systemctl enable --now $MINUTEURS
+    rm -f "$NOTIF"
+    sudo snap refresh --unhold >/dev/null 2>&1 || true
+    echo "mises a jour automatiques reactivees (reglages d'origine d'Ubuntu)"
+    exit 0
 fi
 
 if [ "${1:-}" = "--retirer" ]; then
@@ -76,5 +95,21 @@ else
     sudo sed -i "s/^#\? *AutomaticLoginEnable *=.*/AutomaticLoginEnable=true/; s/^#\? *AutomaticLogin *=.*/AutomaticLogin=$USER/" "$GDM"
     echo "   activee pour $USER (effet au prochain demarrage)"
 fi
+
+echo "== mises a jour automatiques"
+printf 'APT::Periodic::Update-Package-Lists "0";\nAPT::Periodic::Unattended-Upgrade "0";\n' \
+    | sudo tee "$AUTO_MAJ" >/dev/null
+sudo systemctl disable --now $MINUTEURS >/dev/null 2>&1 || true
+# La fenetre "Logiciels a mettre a jour" : masquee pour cet utilisateur.
+mkdir -p "$(dirname "$NOTIF")"
+printf '[Desktop Entry]\nType=Application\nName=update-notifier\nHidden=true\n' > "$NOTIF"
+# Les snaps (Firefox, Mesa) se mettent a jour en arriere-plan : en attente
+# sans limite. Le simulateur n'en depend plus, mais une mise a jour pendant
+# la demo prendrait du processeur.
+sudo snap refresh --hold >/dev/null 2>&1 || true
+for m in $MINUTEURS; do
+    printf '   %-30s %s\n' "$m" "$(systemctl is-enabled "$m" 2>/dev/null || echo '?')"
+done
+echo "   coupees (--reactiver-maj pour revenir aux reglages d'Ubuntu)"
 
 echo "fait. Double-clic sur l'icone Bras robot du bureau."
