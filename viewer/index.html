@@ -391,8 +391,11 @@ cv.addEventListener("pointermove", function(e){
     var up = new THREE.Vector3().crossVectors(
       new THREE.Vector3().subVectors(camera.position, target), right).normalize();
     var k = cam.r * 0.0016;
+    // Le signe de dy etait le meme que celui de dx, alors que l'axe Y de
+    // l'ecran descend quand celui de la souris monte. En lateral la scene
+    // suivait la souris, en vertical elle partait a l'oppose.
     target.addScaledVector(right, -dx*k);
-    target.addScaledVector(up,   -dy*k);
+    target.addScaledVector(up,     dy*k);
   } else {
     cam.th -= dx*0.007;
     cam.ph = Math.max(0.08, Math.min(Math.PI-0.08, cam.ph - dy*0.007));
