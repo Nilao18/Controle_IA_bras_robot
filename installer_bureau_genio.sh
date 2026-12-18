@@ -108,7 +108,10 @@ printf '[Desktop Entry]\nType=Application\nName=update-notifier\nHidden=true\n' 
 # la demo prendrait du processeur.
 sudo snap refresh --hold >/dev/null 2>&1 || true
 for m in $MINUTEURS; do
-    printf '   %-30s %s\n' "$m" "$(systemctl is-enabled "$m" 2>/dev/null || echo '?')"
+    # is-enabled repond "disabled" ET sort en erreur pour un service coupe :
+    # on garde sa reponse, sans rien y ajouter.
+    etat="$(systemctl is-enabled "$m" 2>/dev/null)" || true
+    printf '   %-30s %s\n' "$m" "${etat:-?}"
 done
 echo "   coupees (--reactiver-maj pour revenir aux reglages d'Ubuntu)"
 

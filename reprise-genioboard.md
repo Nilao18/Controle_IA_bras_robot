@@ -10,7 +10,7 @@ simulateur en plein écran sur le HDMI (écran 1080×1920 en portrait), lancée
 d'un double-clic sur l'icône **Bras robot** du bureau, sans clavier ni
 terminal. Sans servos, sans STM32. Chiffres au §5.
 
-Branche **`genio`**, dernier commit de cette mise au point : `a380332`. Les
+Branche **`genio`**, dernier commit de cette mise au point : voir `git log`. Les
 travaux sur le bras continuent en parallèle sur l'UNO Q (`main`) et ne
 doivent pas atteindre `genio` ; rien d'ici ne remonte dans `main`. Voir §2,
 c'est une contrainte et non une préférence.
@@ -426,10 +426,20 @@ Pièges déjà rencontrés, à ne pas refaire :
 - Refaire les chiffres du §5 avec la nouvelle caméra (mesurés avec
   l'ancienne).
 - La piste NPU (NeuroPilot) : chantier, à ne pas promettre.
-- Mises à jour du système : une fenêtre propose « video codec driver for
-  MediaTek Genio » et 53 composants (18/12). Refusées pour l'instant ; elles
-  peuvent toucher la bibliothèque Mali et WebKit. À trancher : figer la carte
-  (couper `unattended-upgrades`) ou mettre à jour exprès puis revérifier.
 
 Faits depuis le 11/12 : écran de démarrage, polices locales (affichage sans
-Internet vérifié sur la carte), bouton Quitter, profils de caméra.
+Internet vérifié sur la carte), bouton Quitter, profils de caméra, **carte
+figée** (ci-dessous).
+
+### Mises à jour : la carte est figée (18/12)
+
+`unattended-upgrade` était actif et s'est lancé seul six fois le 9/12 en
+pleine séance, puis le 10/12 (`/var/log/apt/history.log`). Une mise à jour
+peut toucher la bibliothèque Mali ou WebKit, dont dépend le simulateur sur le
+GPU. Décision de Quentin : figer. `installer_bureau_genio.sh` coupe
+`20auto-upgrades`, `apt-daily`, `apt-daily-upgrade`, `unattended-upgrades`,
+masque la fenêtre « Logiciels à mettre à jour » et met les snaps en attente.
+Appliqué sur la carte le 18/12. Pour mettre à jour un jour : le faire exprès
+(`--reactiver-maj` remet les réglages d'Ubuntu), puis revérifier que le
+simulateur tourne toujours sur le Mali : fluidité à l'écran, et tour du
+bilan autour de 20 ms (§5).
