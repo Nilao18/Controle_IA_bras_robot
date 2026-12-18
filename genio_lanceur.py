@@ -63,9 +63,15 @@ REGLAGES_MODELE = {"ancienne": [], "nouvelle": ["--reglage", "pose_max=600"]}
 
 
 def cameras(racine=SYS):
-    """[(numero, libelle)] des /dev/video, et l'indice a proposer : la
-    premiere camera USB. Les blocs MediaTek (codecs, MDP) s'ouvrent mais ne
-    filment rien ; sonder_carte.py dit lequel rend vraiment une image."""
+    """[(numero, libelle)] des /dev/video, et l'indice a proposer.
+
+    Une camera se reconnait a ce qu'elle est branchee en USB, pas a son nom :
+    l'InnoMaker s'appelle "U20CAM-8MP-AF", sans "usb" ni "camera", et le
+    choix par le nom tombait sur l'encodeur MediaTek (18/12). Les blocs
+    MediaTek (codecs, JPEG, MDP) sont dans le processeur, sans identifiant
+    USB. Les numeros changent d'un demarrage a l'autre. Parmi les noeuds
+    d'une camera, l'index 0 est le flux d'images, les suivants des
+    metadonnees."""
     liste = []
     for chemin in sorted(glob.glob(racine + "/class/video4linux/video*"),
                          key=lambda c: int(c.rsplit("video", 1)[1])):
@@ -75,17 +81,22 @@ def cameras(racine=SYS):
         except OSError:
             nom = "?"
         try:
-            # index 0 : le flux d'images ; les suivants, les metadonnees.
             idx = int(open(os.path.join(chemin, "index")).read().strip())
         except (OSError, ValueError):
             idx = 0
-        liste.append((n, nom, idx))
+        liste.append((n, nom, idx, usb_id(n, racine)))
     choix = 0
-    for i, (n, nom, idx) in enumerate(liste):
-        if idx == 0 and ("usb" in nom.lower() or "camera" in nom.lower()):
+    for i, (n, nom, idx, usb) in enumerate(liste):
+        if idx == 0 and usb:
             choix = i
             break
-    return [(n, f"/dev/video{n}  {nom}") for n, nom, idx in liste], choix
+    else:
+        for i, (n, nom, idx, usb) in enumerate(liste):
+            if idx == 0 and ("usb" in nom.lower() or "camera" in nom.lower()):
+                choix = i
+                break
+    return [(n, f"/dev/video{n}  {nom}" + (f"  (USB {usb})" if usb else ""))
+            for n, nom, idx, usb in liste], choix
 
 
 def usb_id(n, racine=SYS):
