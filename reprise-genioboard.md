@@ -1,14 +1,16 @@
 # Fichier de reprise — portage sur Grinn GenioBoard
 
 À coller en début de nouvelle conversation. Établi le 9 décembre 2026,
-**mis à jour le 11 décembre 2026 : le portage est fait et validé.**
+**mis à jour le 18 décembre 2026 : le portage est fait et validé, avec les
+deux caméras.**
 
-**État au 11/12 : la démo tourne sur la GenioBoard.** Caméra USB en entrée,
+**État au 18/12 : la démo tourne sur la GenioBoard.** Caméra USB en entrée
+(l'ancienne Arducam ou la nouvelle InnoMaker, au choix),
 simulateur en plein écran sur le HDMI (écran 1080×1920 en portrait), lancée
 d'un double-clic sur l'icône **Bras robot** du bureau, sans clavier ni
 terminal. Sans servos, sans STM32. Chiffres au §5.
 
-Branche **`genio`**, dernier commit de cette mise au point : `28ac333`. Les
+Branche **`genio`**, dernier commit de cette mise au point : `a380332`. Les
 travaux sur le bras continuent en parallèle sur l'UNO Q (`main`) et ne
 doivent pas atteindre `genio` ; rien d'ici ne remonte dans `main`. Voir §2,
 c'est une contrainte et non une préférence.
@@ -57,6 +59,11 @@ demande de Quentin :
 | `06d1d27` | icône de bureau, fenêtre d'options, simulateur plein écran (`genio_lanceur.py`, `genio_vue.py`, `installer_bureau_genio.sh`) |
 | `2b8cdf2` | journal du simulateur (`~/bras_genio_vue.log`) |
 | `28ac333` | `--attendre-page` : la calibration attend que le simulateur soit à l'écran |
+| `08da102` | polices IBM Plex livrées avec la page : plus aucune ressource hors de la carte |
+| `d98271d` | bouton **Quitter** sur le simulateur |
+| `97bb40d` | écran « Démarrage… » au lieu d'un écran blanc pendant ~15 s |
+| `1df6b57` | **profils de caméra** `--camera ancienne\|nouvelle`, et choix dans le lanceur |
+| `a380332` | le lanceur reconnaît la caméra à son branchement USB, pas à son nom |
 
 Les changements dans `bras_main.py` et `bras_viewer.py` n'agissent **que si
 on passe le nouveau drapeau** : sans lui, le comportement est celui de
@@ -126,7 +133,7 @@ Fiche technique : *Grinn GenioBoard – Edge AI SBC*, rév. 1.18, octobre 2026.
 | Mémoire | 4 Go RAM, 16 Go eMMC |
 | OS | **Ubuntu 24.04.5** de Grinn, image `ubuntu-grinn-genio-700-sbc-default-1.0.0` (5/10/2026), noyau `6.8.0-9003-mtk`, Python 3.12.3, GNOME sous Wayland |
 | Vidéo | HDMI (`card0-HDMI-A-1`) et DisplayPort, tous deux actifs dans l'image |
-| Caméra | la caméra USB existante. **Son numéro change d'un démarrage à l'autre** (`/dev/video5` le 9/12, `/dev/video0` le 10/12) : le lanceur la trouve seul |
+| Caméra | l'ancienne **Arducam B0490 (IMX462)** ou la nouvelle **InnoMaker U20CAM-8MP-AF (IMX319, USB `364d:6204`)**, en service sur l'UNO Q depuis le 16/12. **Son numéro change d'un démarrage à l'autre** (`/dev/video5`, `/dev/video0`, de nouveau `/dev/video5` le 18/12) : le lanceur la trouve seul, par son branchement USB |
 | Réseau | Ethernet seul (`end0`, PHY Micrel KSZ9031), **pas de Wi-Fi** |
 | Accès | **`ssh ubuntu@ubuntu.local`** depuis le PC (clé, sans mot de passe) |
 
@@ -199,10 +206,36 @@ précisément ce dont le STM32 protégeait.
 
 Sur la carte : double-clic sur **Bras robot**, puis **Lancer**. La fenêtre
 d'options est réglée par défaut sur la configuration validée : portrait,
-caméra USB trouvée seule, 3 fils MediaPipe, rendu sur le GPU Mali,
-simulateur sur les petits cœurs, plein écran. **Échap** arrête tout et ramène
-les options. Journaux : `~/bras_genio.log` (programme) et
-`~/bras_genio_vue.log` (simulateur).
+caméra USB trouvée seule, modèle de caméra reconnu seul, 3 fils MediaPipe,
+rendu sur le GPU Mali, simulateur sur les petits cœurs, plein écran. Pendant
+le démarrage (~15 s), un écran « Démarrage… » avec un compteur. **Quitter**
+(en haut à droite) ou **Échap** arrête tout et ramène les options. Journaux :
+`~/bras_genio.log` (programme) et `~/bras_genio_vue.log` (simulateur).
+
+### Les deux caméras
+
+`bras_main.py --camera` choisit le profil ; dans le lanceur, la liste
+« Modèle de caméra », réglée sur **Automatique** par défaut (`364d:6204` →
+nouvelle, sinon ancienne).
+
+- **ancienne** (défaut de `bras_main.py`) : le comportement validé le 9/12,
+  inchangé.
+- **nouvelle** : les corrections écrites sur `main` pour l'IMX319, **reportées
+  à la main** dans des fonctions à part (`regler_exposition_nouvelle`,
+  `pas_exposition_nouvelle`, `plafond_pose`, `Main.reglages_camera`) — commits
+  `main` 64595e3, 1b13d82, dae27bf. Réglages appliqués *après* l'ouverture
+  (l'ouverture les efface), attente de chauffe, focus fixé à 200 (`--focus`),
+  plafond de pose mesuré, relais du gain. Le lanceur y ajoute
+  `--reglage pose_max=600`, réglage retenu contre le flou de bougé.
+
+Relevé du 18/12 sur la GenioBoard, pièce sombre : caméra prête en 0,7 s,
+**pose utile plafonnée à 1000** (comme sur l'UNO Q), gain en butée à 64,
+luminosité 95 pour une cible de 112. Normal dans une pièce sombre : le gain
+redescend sous un éclairage de salon. Si la main est perdue souvent, ajouter
+de la lumière avant de toucher aux réglages.
+
+L'image de la nouvelle caméra sort **tournée de 90°** selon la doc de `main`,
+à corriger par le montage mécanique : sinon les axes du bras sont intervertis.
 
 Installer ou réinstaller le bureau, depuis SSH :
 
@@ -319,6 +352,8 @@ WebKit 6.0.
 | `--sans-ecran` | pas de fenêtre OpenCV (c'est ce qu'on veut ici) |
 | `--portrait` / `--paysage` | disposition de la page ; sans drapeau, elle suit l'écran |
 | `--attendre-page S` | la calibration attend, au plus S s, que la page soit affichée |
+| `--camera ancienne\|nouvelle` | profil de caméra (§4) ; `ancienne` par défaut |
+| `--focus N` | mise au point fixe de la nouvelle caméra (200 par défaut) |
 | `--fenetre` | fenêtre plutôt que plein écran (retour OpenCV) |
 | `--reglage CLE=VALEUR` | force un réglage après les molettes, répétable |
 | `--fils N` | fils laissés à MediaPipe |
@@ -386,8 +421,15 @@ Pièges déjà rencontrés, à ne pas refaire :
 
 ### Pistes ouvertes, aucune engagée
 
-- Réaccorder `--fils` (2 gros + 6 petits cœurs) avec `fils_detection.py`.
-- Un message « démarrage… » pendant les ~15 s où le simulateur reste blanc.
-- La page charge ses polices depuis Google Fonts : sur un réseau sans
-  Internet (salon), vérifier que l'affichage ne l'attend pas.
+- Réaccorder `--fils` (2 gros + 6 petits cœurs) avec `fils_detection.py`,
+  avec la nouvelle caméra.
+- Refaire les chiffres du §5 avec la nouvelle caméra (mesurés avec
+  l'ancienne).
 - La piste NPU (NeuroPilot) : chantier, à ne pas promettre.
+- Mises à jour du système : une fenêtre propose « video codec driver for
+  MediaTek Genio » et 53 composants (18/12). Refusées pour l'instant ; elles
+  peuvent toucher la bibliothèque Mali et WebKit. À trancher : figer la carte
+  (couper `unattended-upgrades`) ou mettre à jour exprès puis revérifier.
+
+Faits depuis le 11/12 : écran de démarrage, polices locales (affichage sans
+Internet vérifié sur la carte), bouton Quitter, profils de caméra.
