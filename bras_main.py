@@ -1496,7 +1496,13 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
                 continue
             vues += 1
             fenetre.append((t, main.travee_a, m["x"], m["y"], m["pince"]))
-            fenetre = [e for e in fenetre if t - e[0] <= stable]
+            # La marge est indispensable, pas cosmetique. Sans elle on
+            # filtrait a `age <= stable` puis on exigeait `age >= stable`
+            # juste apres : les deux ne sont vrais ensemble que si l'age
+            # vaut EXACTEMENT stable, donc jamais en flottants. Le bloc de
+            # calcul n'etait jamais atteint et les quatre poses sortaient
+            # toujours par le filet, quelle que soit l'immobilite de la main.
+            fenetre = [e for e in fenetre if t - e[0] <= stable * 1.3]
             if t - debut < mini or len(fenetre) < 5 or t - fenetre[0][0] < stable:
                 time.sleep(0.01)
                 continue
@@ -1567,10 +1573,9 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
                       flush=True)
                 print("      la fenetre repart a zero a chaque perte et"
                       " n'atteint jamais %.1f s." % stable, flush=True)
-                print("      luminosite %.0f (cible %.0f) - s'il fait sombre,"
-                      " c'est la cause." % (main.lum,
-                                            REGLAGES["cible_luminosite"]),
-                      flush=True)
+                if perdues:
+                    print("      la detection decroche : regarde l'eclairage"
+                          " et la nettete avant les seuils.", flush=True)
 
     etape(1, "POSE DE TRAVAIL : main OUVERTE, paume vers la camera",
           "doigts bien ecartes, a la distance ou tu piloteras le plus souvent")
