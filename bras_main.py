@@ -1479,6 +1479,7 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
         # dit pas de combien on a manque, ni lequel des trois criteres a
         # bloque : on en est reduit a deviner, et a regler au hasard.
         minima, prochain_bilan = [9e9, 9e9, 9e9], 0.0
+        perdues, vues = 0, 0
         while time.time() < fin:
             m = main.lire()
             t = time.time()
@@ -1488,9 +1489,12 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
                                      "immobilise la main" if not prete else None,
                                      ecran=ecran)
             if m is None or not main.travee_a:
+                if fenetre:
+                    perdues += 1    # la fenetre etait en train de se remplir
                 fenetre = []                     # main perdue : on repart
                 time.sleep(0.01)
                 continue
+            vues += 1
             fenetre.append((t, main.travee_a, m["x"], m["y"], m["pince"]))
             fenetre = [e for e in fenetre if t - e[0] <= stable]
             if t - debut < mini or len(fenetre) < 5 or t - fenetre[0][0] < stable:
@@ -1551,6 +1555,22 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
                   flush=True)
             if detail:
                 print("      au mieux : %s" % detail, flush=True)
+            else:
+                # Cas qui echappait au diagnostic : le critere n'a pas
+                # echoue, il n'a JAMAIS ETE CALCULE. La fenetre repart a
+                # zero a chaque image ou la main est perdue, donc elle
+                # n'atteint jamais les %.1f s exigees. Ce n'est pas un
+                # probleme de seuil mais de detection - le plus souvent un
+                # manque de lumiere.
+                print("      critere jamais evalu%s : %d images avec main,"
+                      " %d pertes en cours de fenetre." % ("e", vues, perdues),
+                      flush=True)
+                print("      la fenetre repart a zero a chaque perte et"
+                      " n'atteint jamais %.1f s." % stable, flush=True)
+                print("      luminosite %.0f (cible %.0f) - s'il fait sombre,"
+                      " c'est la cause." % (main.lum,
+                                            REGLAGES["cible_luminosite"]),
+                      flush=True)
 
     etape(1, "POSE DE TRAVAIL : main OUVERTE, paume vers la camera",
           "doigts bien ecartes, a la distance ou tu piloteras le plus souvent")
