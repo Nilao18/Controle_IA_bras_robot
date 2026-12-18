@@ -51,6 +51,16 @@ MALI = "/usr/lib/aarch64-linux-gnu/mt8188/lib"
 DISPOSITIONS = [("Portrait", "--portrait"), ("Paysage", "--paysage"),
                 ("Suivre l'ecran", None)]
 
+# Modeles de camera : profil de bras_main.py --camera, et reglages qui vont
+# avec. La nouvelle (InnoMaker U20CAM-8MP-AF, IMX319) se reconnait a son
+# identifiant USB ; pose max 600 est le reglage retenu sur l'UNO Q le 16/12
+# contre le flou de bouge (claude/camera-innomaker-reglages.md).
+USB_NOUVELLE = "364d:6204"
+MODELES = [("Automatique (identifiant USB)", None),
+           ("Ancienne : Arducam B0490 (IMX462)", "ancienne"),
+           ("Nouvelle : InnoMaker U20CAM (IMX319)", "nouvelle")]
+REGLAGES_MODELE = {"ancienne": [], "nouvelle": ["--reglage", "pose_max=600"]}
+
 
 def cameras(racine=SYS):
     """[(numero, libelle)] des /dev/video, et l'indice a proposer : la
@@ -76,6 +86,21 @@ def cameras(racine=SYS):
             choix = i
             break
     return [(n, f"/dev/video{n}  {nom}") for n, nom, idx in liste], choix
+
+
+def usb_id(n, racine=SYS):
+    """'vvvv:pppp' de la camera /dev/videoN, ou None. Le noeud video pointe
+    vers une interface USB ; l'identifiant est sur le peripherique parent."""
+    dossier = os.path.realpath(
+        os.path.join(racine, "class/video4linux", f"video{n}", "device"))
+    for d in (dossier, os.path.dirname(dossier)):
+        try:
+            v = open(os.path.join(d, "idVendor")).read().strip()
+            p = open(os.path.join(d, "idProduct")).read().strip()
+            return f"{v}:{p}"
+        except OSError:
+            continue
+    return None
 
 
 def petits_coeurs(racine=SYS):
@@ -171,6 +196,11 @@ class Lanceur(Gtk.Application):
         g.attach(etiquette("Camera"), 0, ligne, 1, 1)
         g.attach(self.camera, 1, ligne, 1, 1); ligne += 1
 
+        self.modele = Gtk.DropDown.new_from_strings([m[0] for m in MODELES])
+        self.modele.set_selected(0)
+        g.attach(etiquette("Modele de camera"), 0, ligne, 1, 1)
+        g.attach(self.modele, 1, ligne, 1, 1); ligne += 1
+
         self.fils = Gtk.SpinButton.new_with_range(1, max(8, os.cpu_count() or 1), 1)
         self.fils.set_value(3)
         g.attach(etiquette("Fils MediaPipe"), 0, ligne, 1, 1)
@@ -245,9 +275,21 @@ class Lanceur(Gtk.Application):
             cmd.append(drapeau)
         if self.cams:
             cmd += ["--device", str(self.cams[self.camera.get_selected()][0])]
+        cmd += ["--camera", self.profil_camera()]
+        cmd += REGLAGES_MODELE[self.profil_camera()]
         if self.defauts.get_active():
             cmd.append("--defauts")
         return cmd
+
+    def profil_camera(self):
+        """Profil choisi, ou deduit de l'identifiant USB en automatique."""
+        choix = MODELES[self.modele.get_selected()][1]
+        if choix:
+            return choix
+        if not self.cams:
+            return "ancienne"
+        n = self.cams[self.camera.get_selected()][0]
+        return "nouvelle" if usb_id(n) == USB_NOUVELLE else "ancienne"
 
     def commande_vue(self):
         cmd = [sys.executable, VUE, "--url", f"http://localhost:{PORT}/"]

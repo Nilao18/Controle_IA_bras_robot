@@ -327,6 +327,16 @@ REGLAGES = {
     # Plafond GLOBAL, applique en plus des limites par axe ci-dessous. Sert
     # a brider l'ensemble d'un coup de curseur sans toucher aux valeurs
     # materielles.
+    # Plafond impose au temps de pose, 0 = celui mesure au demarrage. Le
+    # levier contre le flou de bouge : une main qui bouge vite se brouille
+    # pendant la pose, MediaPipe la perd, et le bras s'arrete net avant de
+    # rattraper d'un coup - ce qui se ressent comme de la latence alors que
+    # c'est une rupture de detection. Baisser ce plafond raccourcit la pose
+    # et fige la main ; le gain prend automatiquement le relais pour
+    # maintenir la luminosite, au prix de bruit. Le bruit gene beaucoup
+    # moins la detection que le flou. (Report de main, dae27bf ; 600 retenu
+    # pour la nouvelle camera.)
+    "pose_max": 0.0,
     "vitesse_max_deg_s": 300.0,
 
     # Vitesses et accelerations par axe, identiques a celles du sketch du
@@ -369,7 +379,7 @@ MOLETTES = ("deprojection", "cartesien",
             "redressement", "pince_binaire",
             "veille_poing", "veille_paume",
             "pince_seuil_bas", "pince_seuil_haut",
-            "rattrapage", "ancre_rattrapage", "acceleration",
+            "rattrapage", "ancre_rattrapage", "acceleration", "pose_max",
             "x_min", "x_max", "y_min", "y_max")
 
 
@@ -512,6 +522,201 @@ def regler_exposition(main, cible=100.0, bavard=True):
 
     # retenus pour les pas progressifs de la boucle de pilotage
     main.expo_courante, main.expo_bornes = e, (lo, hi)
+
+    if bavard:
+        print("exposition %d (sur %d-%d), gain %d -> luminosite %.0f / 255"
+              % (e, lo, hi, gain, lum))
+        if lum > cible + 40:
+            print("  encore surexpose au minimum : la scene est tres lumineuse,")
+            print("  essaie --expo %d ou reduis l'eclairage direct" % lo)
+
+
+# ---------------------------------------------------------------------------
+# Profils de camera. La GenioBoard accepte l'ancienne camera (Arducam B0490,
+# IMX462) et la nouvelle (InnoMaker U20CAM-8MP-AF, IMX319, USB 364d:6204),
+# en service sur l'UNO Q depuis le 16/12/2026 : bras_main.py --camera.
+#
+#   ancienne : le comportement valide sur la GenioBoard le 9/12, inchange.
+#   nouvelle : les corrections ecrites sur `main` pour l'IMX319, reportees a
+#              la main (jamais de fusion entre branches) - commits 64595e3
+#              (reglages APRES l'ouverture, attente de chauffe), 1b13d82
+#              (plafond de pose mesure, relais du gain), dae27bf (molette
+#              pose_max). Voir claude/camera-innomaker-reglages.md.
+# ---------------------------------------------------------------------------
+
+PROFILS_CAMERA = ("ancienne", "nouvelle")
+
+# Mise au point de l'InnoMaker U20CAM-8MP-AF (IMX319). Sa plage est 200 a 860,
+# et 200 est la bonne valeur a notre distance de travail : son autofocus a
+# detection de phase, laisse libre six secondes sur la scene reelle, ne bouge
+# pas de cette borne. Ce n'est donc pas un pis-aller, c'est son choix.
+# Une camera sans autofocus ignore ce reglage sans rien casser.
+FOCUS = 200
+
+# Plafond de chauffe. On n'attend pas ce delai : on attend que la luminosite
+# se stabilise, et ce plafond ne sert que si elle ne se stabilise jamais.
+CHAUFFE_MAX_S = 4.0
+
+
+def plafond_pose(main, lo, hi, cible):
+    """Plus longue pose qui eclaircit encore l'image : mesuree, pas supposee.
+
+    Au-dela d'un certain temps de pose la camera ne suit plus - elle tronque
+    silencieusement, sans doute a la periode de trame - et la luminosite
+    cesse de repondre. Releve sur l'IMX319 le 16 decembre : de 1068 a 2595
+    la luminosite montait, de 2595 a 10000 plus du tout (82 puis 88, c'est
+    du bruit). La boucle de rattrapage poussait donc jusqu'a la butee sans
+    rien gagner, et une pose inutilement longue, c'est du flou de bouge sur
+    une main qui bouge - exactement ce que la detection supporte le moins.
+
+    On double la pose tant que la luminosite gagne au moins 8 %. Le dernier
+    palier qui a paye est le plafond. Independant de l'unite du controle,
+    qui n'est pas documentee sur ce capteur.
+    """
+    e = min(max(lo, hi // 20), hi)
+    main.ctrl(exposure_time_absolute=e)
+    time.sleep(0.25); main.vider(6)
+    lum = main.luminosite(4)
+    plafond = e
+    while e < hi:
+        suivant = min(hi, e * 2)
+        if suivant == e:
+            break
+        main.ctrl(exposure_time_absolute=suivant)
+        time.sleep(0.25); main.vider(6)
+        apres = main.luminosite(4)
+        if apres < lum * 1.08:
+            break                      # la pose ne paie plus
+        e, lum, plafond = suivant, apres, suivant
+        if lum >= cible:
+            break                      # inutile d'aller plus loin
+    return max(lo, plafond)
+
+
+def pas_exposition_nouvelle(main, cible, lo, hi) -> bool:
+    """UN seul pas d'exposition, sans attente ni image jetee.
+
+    Le recalage complet enchaine jusqu'a six essais, chacun avec 0,25 s
+    d'attente et dix images jetees : environ 3,5 secondes de bras fige. Le
+    desactiver n'etait pas la bonne reponse - l'exposition restait alors
+    calee sur la lumiere du demarrage, et quelques heures plus tard la
+    detection ne retrouvait plus la main qu'une image sur deux, par rafales
+    de cinq a huit. Releve le 6 novembre : luminosite tombee de 115 a 95,
+    main vue 49 % du temps au lieu de 85, trous de 555 ms.
+
+    Ici on pose un seul pas proportionnel et on rend la main. La mesure
+    suivante viendra d'elle-meme quelques secondes plus tard, sur une image
+    sans main comme toujours. La convergence prend quelques pas au lieu
+    d'etre immediate, mais ne coute aucune interruption - et une lumiere qui
+    derive lentement n'a pas besoin d'etre rattrapee vite.
+    """
+    if main.expo_courante is None or main.lum <= 2.0:
+        return False
+    gmin, gmax = main.gain_bornes or (0, 0)
+    pas_gain = max(2, (gmax - gmin) // 10)
+
+    # Trop clair avec du gain en banque : on rend le gain AVANT de raccourcir
+    # la pose. Une pose courte ne coute rien, le gain coute du bruit.
+    if (main.gain_bornes is not None and main.lum > cible + 8
+            and main.gain_courant > gmin):
+        main.gain_courant = max(gmin, main.gain_courant - pas_gain)
+        main.ctrl(gain=main.gain_courant)
+        return True
+
+    facteur = _borne(cible / main.lum, 0.75, 1.35)      # un pas mesure
+    suivant = int(_borne(round(main.expo_courante * facteur), lo, hi))
+    if suivant != main.expo_courante:
+        main.ctrl(exposure_time_absolute=suivant)
+        main.expo_courante = suivant
+        return True
+
+    # La pose est en butee. Sans ce qui suit, cette fonction renvoyait False
+    # indefiniment et laissait l'image sombre avec le gain a zero : c'est ce
+    # qui s'est passe le 16 decembre, pose a 10000 et gain a 0 pendant que la
+    # luminosite stagnait a 85. Le gain prend donc le relais - il ajoute du
+    # bruit, que la detection supporte bien mieux que le flou de bouge.
+    if (main.gain_bornes is None or main.lum >= cible - 8
+            or suivant < hi or main.gain_courant >= gmax):
+        return False
+    main.gain_courant = min(gmax, main.gain_courant + pas_gain)
+    main.ctrl(gain=main.gain_courant)
+    return True
+
+
+def regler_exposition_nouvelle(main, cible=None, bavard=True):
+    """Amene la luminosite moyenne sur la cible par correction proportionnelle.
+
+    Hors saturation la luminosite est a peu pres proportionnelle au temps de
+    pose : mesurer puis multiplier par cible/mesure converge en trois ou
+    quatre essais, et resiste aux mesures aberrantes mieux qu'une dichotomie,
+    qui part definitivement du mauvais cote des la premiere lecture fausse.
+
+    auto_exposure=1 veut dire MANUEL en V4L2, pas automatique. On reste en
+    manuel : une exposition qui varie en pleine demonstration ferait respirer
+    la detection.
+    """
+    # Meme cible qu'en pilotage : le demarrage visait 100 et la boucle 112,
+    # si bien qu'elle repartait aussitot a la hausse apres le reglage initial.
+    if cible is None:
+        cible = float(REGLAGES["cible_luminosite"])
+    be = main.bornes("exposure_time_absolute")
+    if be is None:
+        if bavard:
+            print("controle d'exposition introuvable - reglage laisse tel quel")
+        return
+    lo, hi = max(be[0], 1), be[1]
+    bg = main.bornes("gain")
+    gain = 0 if bg is None else bg[0]
+
+    # la compensation de contre-jour fausse tout : on la coupe si elle existe
+    main.ctrl(auto_exposure=1, backlight_compensation=0)
+    if bg is not None:
+        main.ctrl(gain=gain)
+
+    # La butee annoncee par la camera n'est pas la pose utile : on mesure
+    # jusqu'ou la pose eclaircit encore, et on s'arrete la. Au-dela, la
+    # luminosite ne repond plus et on n'ajoute que du flou de bouge.
+    hi_utile = plafond_pose(main, lo, hi, cible)
+    if hi_utile < hi:
+        if bavard:
+            print("pose utile plafonnee a %d (la camera annonce %d, mais"
+                  " au-dela la luminosite ne repond plus)" % (hi_utile, hi))
+        hi = hi_utile
+
+    def mesurer(e):
+        main.ctrl(exposure_time_absolute=int(e))
+        time.sleep(0.25)
+        main.vider(6)
+        return main.luminosite(4)
+
+    e = min(max(be[1] // 20, lo), hi)
+    lum = mesurer(e)
+    for _ in range(6):
+        if abs(lum - cible) <= 8:
+            break
+        facteur = cible / max(lum, 2.0)
+        facteur = min(max(facteur, 0.2), 5.0)
+        suivant = min(max(int(round(e * facteur)), lo), hi)
+        if suivant == e:
+            break
+        e = suivant
+        lum = mesurer(e)
+
+    # Encore trop sombre une fois la pose a son plafond utile : le gain prend
+    # le relais. La condition portait sur `e >= hi` avec hi = la butee de la
+    # camera ; le demarrage s'arretant bien avant, elle n'etait jamais vraie
+    # et le gain restait a zero quoi qu'il arrive.
+    if bg is not None:
+        while lum < cible - 8 and e >= hi and gain < bg[1]:
+            gain = min(bg[1], gain + max(2, (bg[1] - bg[0]) // 10))
+            main.ctrl(gain=gain)
+            time.sleep(0.2)
+            main.vider(6)
+            lum = main.luminosite(4)
+
+    # retenus pour les pas progressifs de la boucle de pilotage
+    main.expo_courante, main.expo_bornes = e, (lo, hi)
+    main.gain_courant, main.gain_bornes = gain, bg
 
     if bavard:
         print("exposition %d (sur %d-%d), gain %d -> luminosite %.0f / 255"
@@ -975,7 +1180,8 @@ class FilCapture(threading.Thread):
 
 class Main:
     def __init__(self, device=-1, largeur=640, hauteur=480,
-                 exposition=120, gain=28, flip=0, filee=True):
+                 exposition=120, gain=28, flip=0, filee=True,
+                 profil="ancienne", focus=FOCUS):
         import cv2
         import mediapipe as mp
         self.cv2, self.mp = cv2, mp
@@ -986,8 +1192,13 @@ class Main:
         if device < 0:
             device = trouver_camera(largeur, hauteur)
         self.device = device
-        # auto_exposure=1 veut dire MANUEL en V4L2 ; 3 veut dire automatique.
-        self.ctrl(auto_exposure=1, exposure_time_absolute=exposition, gain=gain)
+        self.profil = profil
+        if profil == "ancienne":
+            # auto_exposure=1 veut dire MANUEL en V4L2 ; 3 veut dire
+            # automatique. (Sur l'IMX319 on a mesure que l'ouverture efface
+            # ces reglages : le profil "nouvelle" les pose apres.)
+            self.ctrl(auto_exposure=1, exposure_time_absolute=exposition,
+                      gain=gain)
 
         self.cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
         self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
@@ -996,6 +1207,8 @@ class Main:
         self.cap.set(cv2.CAP_PROP_FPS, 30)
         if not self.cap.isOpened():
             raise SystemExit(f"impossible d'ouvrir /dev/video{device}")
+        if profil == "nouvelle":
+            self.reglages_camera(exposition, gain, focus)
 
         # confiance de suivi basse : on prefere un point un peu bruite a une
         # perte de la main, que le filtre rattrape de toute facon
@@ -1011,6 +1224,8 @@ class Main:
         self.ms_detection = 0.0
         self.expo_courante = None     # temps de pose en cours, pour les pas
         self.expo_bornes = (1, 5000)
+        self.gain_courant = 0         # gain analogique en cours
+        self.gain_bornes = None       # (min, max), ou None si pas de controle
         self.objectif = charger_objectif()
         self.etendue = None      # allongement des doigts
         self.fil = None
@@ -1035,6 +1250,52 @@ class Main:
         self.travee_b = None
         self.lum = 0.0           # luminosite moyenne de la derniere image
         self.reglages_expo = 0   # nombre de rattrapages d'exposition
+
+    def reglages_camera(self, exposition, gain, focus) -> None:
+        """Regle la camera APRES l'ouverture, puis la laisse chauffer.
+
+        Deux pieges, tous les deux payes comptant sur l'IMX319 :
+
+        - ouvrir le peripherique REMET LES CONTROLES A LEUR DEFAUT. Les
+          ecrire avant VideoCapture, comme faisait ce code, ne sert donc a
+          rien : l'exposition manuelle etait effacee a l'ouverture.
+        - les premieres images sortent pendant que le capteur etablit son
+          exposition. Mesurer ou detecter dessus donne n'importe quoi. J'ai
+          conclu trois fois de suite que l'image etait floue alors qu'elle
+          etait seulement prise trop tot : 17 de nettete apres 0,25 s,
+          216 sur la meme scene au meme focus apres quelques secondes.
+
+        `ctrl` est silencieux sur un controle absent : les reglages propres
+        a l'autofocus ne genent pas une camera a focale fixe.
+        """
+        self.ctrl(white_balance_automatic=0,
+                  auto_exposure=1,               # 1 = MANUEL en V4L2, 3 = auto
+                  exposure_time_absolute=exposition,
+                  gain=gain,
+                  # a 1 la camera s'autorise a baisser la cadence pour
+                  # allonger la pose ; c'est elle qui decide, pas nous
+                  exposure_dynamic_framerate=0,
+                  focus_automatic_continuous=0,
+                  focus_absolute=focus,
+                  zoom_absolute=100)             # 100 = pas de recadrage
+
+        # On attend que la luminosite cesse de deriver, plutot que de parier
+        # sur un delai : la camera dit elle-meme quand elle est prete.
+        t0, precedente, stables = time.time(), None, 0
+        while time.time() - t0 < CHAUFFE_MAX_S:
+            ok, img = self.cap.read()
+            if not ok or img is None or not img.size:
+                continue
+            lum = float(img[::8, ::8].mean())
+            if precedente is not None and abs(lum - precedente) < 0.5:
+                stables += 1
+                if stables >= 5:
+                    break
+            else:
+                stables = 0
+            precedente = lum
+        print("camera prete en %.1f s (luminosite %.0f, focus %d)"
+              % (time.time() - t0, precedente or 0.0, focus))
 
     def ctrl(self, **valeurs) -> None:
         """Ecrit des controles V4L2. Silencieux si l'outil ou le controle manque."""
@@ -2387,7 +2648,8 @@ def diagnostic(main: "Main", port: int) -> int:
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    regler_exposition(main)
+    (regler_exposition_nouvelle if main.profil == "nouvelle"
+     else regler_exposition)(main)
 
     voulu = main.flip   # la boucle va l'ecraser : on le garde
     print("\ntest des quatre orientations, 20 images chacune")
@@ -2523,7 +2785,9 @@ def principal(args) -> int:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     r = dict(REGLAGES)
     main = Main(device=args.device, flip=REGLAGES["flip"],
-                filee=not args.capture_directe)
+                filee=not args.capture_directe,
+                profil=args.camera, focus=args.focus)
+    print("camera : profil %s" % args.camera)
 
     if args.mesure:
         return diagnostic(main, args.port)
@@ -2579,7 +2843,8 @@ def principal(args) -> int:
     else:
         print("servos non pilotes (ajouter --servos)")
 
-    regler_exposition(main)
+    (regler_exposition_nouvelle if main.profil == "nouvelle"
+     else regler_exposition)(main)
     if visu is not None and args.attendre_page > 0:
         # La calibration se guide a l'ecran : la lancer avant que la page
         # s'affiche, c'est faire tenir la pose a quelqu'un qui ne voit pas
@@ -2750,7 +3015,11 @@ def principal(args) -> int:
                             and t - dernier_expo > r["expo_periode_mini_s"]):
                         dernier_expo = t
                         lo, hi = main.expo_bornes
-                        if pas_exposition(main, r["cible_luminosite"], lo, hi):
+                        if r["pose_max"] > 0:
+                            hi = max(lo, min(hi, int(r["pose_max"])))
+                        pas = (pas_exposition_nouvelle
+                               if main.profil == "nouvelle" else pas_exposition)
+                        if pas(main, r["cible_luminosite"], lo, hi):
                             main.reglages_expo += 1
                             print("  luminosite %.0f -> exposition %d"
                                   % (main.lum, main.expo_courante))
@@ -3043,6 +3312,14 @@ if __name__ == "__main__":
                    help="ecrire ~/bras_main.jpg annote chaque seconde")
     p.add_argument("--mesure", action="store_true",
                    help="afficher les mesures brutes de la camera, sans rien piloter")
+    p.add_argument("--camera", choices=PROFILS_CAMERA, default="ancienne",
+                   help="profil de camera : ancienne (Arducam IMX462, "
+                        "comportement valide le 9/12) ou nouvelle (InnoMaker "
+                        "IMX319 : reglages apres ouverture, chauffe, plafond "
+                        "de pose et relais du gain)")
+    p.add_argument("--focus", type=int, default=FOCUS,
+                   help="mise au point fixe de la nouvelle camera "
+                        "(200 a 860 ; 200 a la distance de travail)")
     p.add_argument("--device", type=int, default=-1,
                    help="numero /dev/videoN ; -1 pour chercher automatiquement")
     p.add_argument("--port", type=int, default=8080)
