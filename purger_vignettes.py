@@ -30,8 +30,14 @@ import numpy as np
 RACINE = os.path.expanduser("~/dataset_trieur")
 SORTIE = os.path.expanduser("~/planches")
 
-# Ecart-type en dessous duquel une vignette est jugee vide. Le tissu bruite
-# de 3 a 8 ; une piece, meme petite dans son cadre, depasse 15.
+# Ecart-type en dessous duquel une vignette est jugee vide. Mesure sur
+# scene synthetique : tissu nu 2,7, tissu avec un pli 8,5, MLCC claire
+# 24,4, MPSB sombre 31,3. La marge entre 8,5 et 24 est confortable.
+#
+# MAIS une piece de la couleur du plateau donne 2,7 elle aussi : le critere
+# ne la distingue pas d'un fantome. C'est le cas annonce pour le SPACER sur
+# fond clair. D'ou la planche, a regarder AVANT toute suppression, et le
+# fait que ce script deplace au lieu d'effacer.
 SEUIL_ECART = 12.0
 
 
