@@ -29,8 +29,14 @@ COLLECTE, famille par famille :
 L'avancement est conserve d'une session a l'autre dans _avancement.json :
 la collecte peut etre interrompue et reprise sans rien recommencer.
 
+  SEUIL - et SEUIL + reglent le seuil de luminance de la segmentation,
+  masque sous les yeux. Il depend de l'eclairage et aucune valeur par
+  defaut ne peut le deviner : trop bas, l'ombre portee entre dans le cadre
+  de decoupe ; trop haut, les pieces grises disparaissent. Viser le plus
+  BAS qui exclut encore l'ombre.
+
 Touches, si un clavier est branche : espace capturer, P point, F fond,
-M masque, S passer, U annuler, Q / Echap fermer.
+M masque, S passer, U annuler, + et - seuil, Q / Echap fermer.
 
 Rangement, dans ~/dataset_trieur :
   <famille>/<horodatage>_<n>.png      decoupes, une par piece
@@ -73,6 +79,10 @@ JOURNAL = os.path.expanduser("~/collecte_trieur.log")
 VERT, ROUGE, BLANC = (0, 220, 0), (0, 0, 255), (255, 255, 255)
 GRIS, GRIS_CLAIR, FOND_ECRAN = (90, 90, 90), (150, 150, 150), (17, 17, 17)
 JAUNE = (0, 200, 255)
+
+
+def _borne_seuil(v):
+    return max(10, min(160, v))
 
 
 def _couper(texte_, largeur):
@@ -274,7 +284,7 @@ class Ecran:
         # etat
         valides = sum(p.valide for p in trouvees)
         motifs = sorted({p.motif for p in trouvees if not p.valide})
-        ligne = "%d piece(s) valide(s)" % valides
+        ligne = "%d piece(s) valide(s)   -   seuil %d" % (valides, seg.SEUIL_L)
         if motifs:
             ligne += "   -   rouge : " + ", ".join(motifs)
         y += texte(c, ligne, W // 2, y, 0.8 * u, GRIS_CLAIR, centre=True) + m // 2
@@ -301,10 +311,12 @@ class Ecran:
         hb = int(110 * u)
         y_bas = H - m - hb
         y_capt = y_bas - m - hb
-        nb = 5
+        nb = 7
         lb = (W - (nb + 1) * m) // nb
         for i, (nom, etiq) in enumerate((("point", "POINT"), ("fond", "FOND"),
                                           ("masque", "MASQUE"),
+                                          ("seuil_moins", "SEUIL -"),
+                                          ("seuil_plus", "SEUIL +"),
                                           ("annuler", "ANNULER"), ("fermer", "FERMER"))):
             x0 = m + i * (lb + m)
             fond = (0, 110, 0) if nom == "masque" and col.voir_masque else GRIS
@@ -399,6 +411,7 @@ def principal(device=-1, definition=DEFINITION, exposition=0,
                        ord("m"): "masque", ord("M"): "masque", ord("u"): "annuler",
                        ord("U"): "annuler", ord("p"): "point", ord("P"): "point",
                        ord("s"): "passer", ord("S"): "passer",
+                       ord("+"): "seuil_plus", ord("-"): "seuil_moins",
                        ord("q"): "fermer", ord("Q"): "fermer",
                        27: "fermer"}
             if touche in touches:
@@ -434,6 +447,17 @@ def principal(device=-1, definition=DEFINITION, exposition=0,
                     col.annuler()
                 elif a == "masque":
                     col.voir_masque = not col.voir_masque
+                elif a in ("seuil_moins", "seuil_plus"):
+                    # Reglage EN DIRECT, masque sous les yeux : c'est le seul
+                    # moyen honnete de choisir ce seuil, qui depend de
+                    # l'eclairage et qu'aucune valeur par defaut ne peut
+                    # deviner. Trop bas, l'ombre portee entre dans le cadre ;
+                    # trop haut, les pieces grises disparaissent.
+                    seg.SEUIL_L = int(_borne_seuil(
+                        seg.SEUIL_L + (5 if a == "seuil_plus" else -5)))
+                    col.voir_masque = True
+                    col.dire("Seuil de luminance : %d. Vise le plus BAS qui"
+                             " exclut encore l'ombre." % seg.SEUIL_L, JAUNE)
                 elif a == "fermer":
                     col.fin = True
                 elif a.startswith("famille:"):

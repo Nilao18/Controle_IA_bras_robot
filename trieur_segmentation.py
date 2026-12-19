@@ -35,7 +35,22 @@ Piece = namedtuple("Piece", "boite carre aire angle valide motif")
 #          coupee par le bord) ; motif dit pourquoi
 
 ECHELLE = 0.5            # calcul a demi-definition
-SEUIL_L = 28             # ecart de luminance (0-255) pour etre une piece
+
+# SEUIL DE LUMINANCE, ET L'OMBRE PORTEE. Une ombre assombrit le fond sans le
+# colorer : elle franchit donc le seuil de luminance et pas celui de
+# couleur. Un composant noir mat fait exactement la meme chose. Ce qui les
+# separe n'est pas la nature de l'ecart mais son AMPLITUDE - une ombre
+# portee reduit la luminance d'une fraction, un corps noir l'effondre.
+#
+# Le seuil etait a 28, ce qui retenait les ombres : le cadre de decoupe
+# devenait plus grand que la piece, et comme l'ombre tourne avec la lampe
+# selon l'endroit du plateau, la piece occupait une fraction VARIABLE de la
+# vignette. Une echelle qui varie est ce qui gene le plus un classifieur.
+#
+# Trop haut, en revanche, et les pieces grises disparaissent. La bonne
+# valeur depend de l'eclairage : elle se regle en direct, en regardant le
+# MASQUE, avec les boutons SEUIL - et SEUIL + de l'outil de collecte.
+SEUIL_L = 70
 SEUIL_AB = 14            # ecart de couleur |da| + |db|
 AIRE_MIN = 60            # px de l'image pleine : un 1812 vaut ~140 px en A4
 AIRE_MAX_FRACTION = 0.08  # au-dela, c'est une main ou plusieurs pieces collees
