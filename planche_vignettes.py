@@ -36,8 +36,13 @@ def vignettes(dossier, n, melange=True):
     return [os.path.join(d, f) for f in noms[:n]]
 
 
-def planche(chemins, cote, colonnes, titres=None):
-    """Mosaique des vignettes, chacune ramenee a `cote` pixels."""
+def planche(chemins, cote, colonnes, titres=None, numeros=None):
+    """Mosaique des vignettes, chacune ramenee a `cote` pixels.
+
+    `numeros` inscrit le rang de chaque vignette DANS L'ORDRE DE COLLECTE,
+    pour pouvoir en designer une a supprimer. Sans lui, une position sur la
+    planche ne renvoie a aucun fichier : l'echantillon est tire au hasard.
+    """
     if not chemins:
         return None
     rangs = -(-len(chemins) // colonnes)
@@ -55,6 +60,10 @@ def planche(chemins, cote, colonnes, titres=None):
         if titres:
             cv2.putText(out, titres[i], (x + 4, y - 6),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
+        if numeros:
+            cv2.rectangle(out, (x, y), (x + 30, y + 15), (0, 0, 0), -1)
+            cv2.putText(out, str(numeros[i]), (x + 2, y + 12),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, (0, 255, 255), 1)
     return out
 
 
@@ -65,7 +74,12 @@ def principal(a):
         if not chemins:
             raise SystemExit("aucune vignette dans %s/%s"
                              % (RACINE, a.famille))
-        img = planche(chemins, a.cote, a.colonnes)
+        rangs = None
+        if a.numeros:
+            tous = vignettes(a.famille, 10 ** 6, melange=False)
+            index = dict((c, i + 1) for i, c in enumerate(tous))
+            rangs = [index.get(c, 0) for c in chemins]
+        img = planche(chemins, a.cote, a.colonnes, numeros=rangs)
         nom = os.path.join(SORTIE, "%s.jpg" % a.famille)
         print("%s : %d vignettes sur %d collectees"
               % (a.famille, len(chemins),
@@ -98,6 +112,9 @@ if __name__ == "__main__":
                    help="vignettes par famille en vue d'ensemble (defaut 4)")
     p.add_argument("--cote", type=int, default=96, help="taille d'une case")
     p.add_argument("--colonnes", type=int, default=12)
+    p.add_argument("--numeros", action="store_true",
+                   help="inscrire le rang de chaque vignette, pour pouvoir"
+                        " la designer a purger_vignettes --retirer")
     p.add_argument("--ordre", action="store_true",
                    help="garder l'ordre de collecte au lieu d'echantillonner")
     sys.exit(principal(p.parse_args()))

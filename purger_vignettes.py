@@ -141,6 +141,28 @@ def principal(a):
         cv2.imwrite(chemin, out, [cv2.IMWRITE_JPEG_QUALITY, 92])
         print("  planche des suspectes : %s" % chemin)
 
+    if a.retirer:
+        # Suppression DESIGNEE A LA MAIN. Les criteres automatiques ne
+        # savent pas reconnaitre tout ce qui peut gater une vignette - un
+        # trait de crayon du cadre trace sur le plateau, par exemple - et
+        # l'oeil, lui, le voit tout de suite.
+        voulus = sorted(set(int(v) for v in a.retirer.replace(",", " ").split()))
+        poubelle = os.path.join(d, "_ecartees")
+        os.makedirs(poubelle, exist_ok=True)
+        faits = 0
+        for r in voulus:
+            if not 1 <= r <= len(noms):
+                print("  numero %d hors de 1..%d, ignore" % (r, len(noms)))
+                continue
+            n = noms[r - 1]
+            shutil.move(os.path.join(d, n), os.path.join(poubelle, n))
+            print("  %3d  %s" % (r, n))
+            faits += 1
+        print("  %d vignettes deplacees dans %s" % (faits, poubelle))
+        print("  ATTENTION : les numeros ont change pour les suivantes."
+              " Refais une planche avant une autre suppression.")
+        return 0
+
     if a.supprimer and suspectes:
         # Deplacees et non effacees : si le seuil s'est trompe sur une piece
         # peu contrastee, rien n'est perdu et le dossier se vide a la main.
@@ -165,6 +187,10 @@ if __name__ == "__main__":
                         " est jugee sans piece (defaut %.0f)" % SEUIL_COULEUR)
     p.add_argument("--planche", action="store_true",
                    help="assembler une planche des suspectes, pour verifier")
+    p.add_argument("--retirer", default=None,
+                   help="numeros des vignettes a ecarter, separes par des"
+                        " virgules, tels qu'affiches par"
+                        " planche_vignettes --numeros")
     p.add_argument("--supprimer", action="store_true",
                    help="les deplacer dans un sous-dossier _ecartees")
     sys.exit(principal(p.parse_args()))
