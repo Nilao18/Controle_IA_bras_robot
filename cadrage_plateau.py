@@ -236,10 +236,12 @@ def balayer_focus(cap, device, pas=12, mini=None):
     print("\n  plus net a focus_absolute = %d (nettete %.1f, la plus floue"
           " %.1f)" % (meilleur[0], meilleur[1], pire))
     if meilleur[0] <= 210:
-        print("  L'OPTIMUM EST SUR LA BUTEE BASSE, qui correspond a 20 cm :")
-        print("  c'est la plus grande distance que ce module macro sait")
-        print("  mettre au point. Si l'image reste molle, DESCENDS la")
-        print("  camera - elle est trop loin, pas trop pres.")
+        print("  Optimum sur la butee basse, qui correspond a 20 cm : c'est")
+        print("  la plus grande distance que ce module macro sait mettre au")
+        print("  point. C'est NORMAL a 19-20 cm de hauteur, et sans")
+        print("  consequence tant que l'image est nette - seule l'image en")
+        print("  juge, pas la position du pic. Si elle est molle, en")
+        print("  revanche, DESCENDS la camera : elle est trop loin.")
     if meilleur[1] < 3 * max(pire, 0.1):
         print("  COURBE TROP PLATE : la mise au point ne change presque rien.")
         print("  Soit l'objectif ne bouge pas, soit le flou vient d'ailleurs")
