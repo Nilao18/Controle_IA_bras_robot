@@ -173,40 +173,79 @@ def hautes_lumieres(img):
 
 
 def regler_exposition(cap, device, cible=235.0, essais=9, bavard=True):
-    """Pose la plus longue qui n'ECRETE PAS le blanc, puis on la fige.
+    """Regle pose et gain pour que le blanc du plateau NE SOIT PAS ECRETE,
+    puis fige les deux.
 
-    Sur un plateau blanc, le critere utile n'est pas la luminosite moyenne
-    mais la saturation des hautes lumieres. Un plateau brule est un plateau
-    sans texture : la segmentation ne distingue plus le fond d'une piece
-    claire - c'est deja la limite connue de la methode - et rien ne
-    rattrape ce qui a ete ecrete. On vise donc un 99e centile vers 235, soit
-    un blanc franc mais qui garde sa matiere.
+    POURQUOI PAS L'AUTOMATIQUE TOUT DU LONG. Le fond est photographie une
+    seule fois et toutes les images lui sont comparees : si l'exposition
+    bouge ensuite, tout le plateau devient "different" du fond et la
+    segmentation voit des pieces partout. L'automatique est donc exclu en
+    service - mais excellent pour TROUVER le reglage, puisque la camera
+    ajuste pose et gain ensemble mieux qu'une dichotomie ecrite a la main.
+    D'ou la meme methode que pour la mise au point : on laisse chercher, on
+    relit ce qui a ete choisi, on fige.
 
-    L'exposition est reglee UNE FOIS puis figee, jamais laissee en
-    automatique : le fond est photographie une seule fois et toutes les
-    images lui sont comparees.
+    POURQUOI CE CRITERE. Sur un plateau blanc, la luminosite moyenne ne dit
+    rien : c'est la saturation des hautes lumieres qui compte. Un plateau
+    brule est un plateau sans texture, ou la segmentation ne distingue plus
+    le fond d'une piece claire - sa limite connue - et rien ne rattrape ce
+    qui a ete ecrete. On vise un 99e centile vers 235 : blanc franc, matiere
+    gardee.
+
+    LE GAIN D'ABORD. Il n'apporte que du bruit ; on le remet a zero avant
+    toute chose, parce qu'une session precedente a pu le monter au maximum
+    pour compenser l'obscurite, et aucune reduction de pose ne compense
+    soixante-quatre crans de gain.
     """
     lo, hi = bornes_controle(device, "exposure_time_absolute") or (100, 10000)
+    g_lo, g_hi = bornes_controle(device, "gain") or (0, 0)
+
+    # 1. partir propre : ni gain, ni correction de luminosite heritee
+    v4l2(device, gain=g_lo, brightness=0, backlight_compensation=0)
+
+    # 2. laisser la camera trouver l'ordre de grandeur, puis figer
+    v4l2(device, auto_exposure=3)
+    t0 = time.time()
+    while time.time() - t0 < 2.5:
+        cap.read()
     e = lire_controle(device, "exposure_time_absolute") or max(lo, hi // 10)
+    g = lire_controle(device, "gain")
+    v4l2(device, auto_exposure=1, exposure_time_absolute=int(e))
+    if g is not None:
+        v4l2(device, gain=int(g))
+    vider(cap, 8)
+    if bavard:
+        print("l'automatique propose : pose %d, gain %s" % (e, g))
+
+    # 3. affiner sur le blanc, en rendant le gain avant de raccourcir la pose
+    g = g if g is not None else g_lo
     p99, brules = 255.0, 100.0
     for _ in range(essais):
-        v4l2(device, exposure_time_absolute=int(e))
-        vider(cap, 6)
+        vider(cap, 5)
         ok, img = cap.read()
         if not ok:
             continue
         p99, brules = hautes_lumieres(img)
         if abs(p99 - cible) <= 6:
             break
+        if p99 > cible and g > g_lo:
+            g = max(g_lo, g - max(2, (g_hi - g_lo) // 8))
+            v4l2(device, gain=int(g))
+            continue
         facteur = min(max(cible / max(p99, 1.0), 0.25), 4.0)
         suivant = int(min(max(round(e * facteur), lo), hi))
         if suivant == e:
             break
         e = suivant
+        v4l2(device, exposure_time_absolute=int(e))
+
     if bavard:
-        print("exposition %d (sur %d-%d) -> 99e centile %.0f, %.1f %% de"
-              " pixels brules" % (e, lo, hi, p99, brules))
+        print("fige : pose %d (sur %d-%d), gain %d (sur %d-%d)"
+              " -> 99e centile %.0f, %.1f %% de pixels brules"
+              % (e, lo, hi, g, g_lo, g_hi, p99, brules))
         if p99 > cible + 10:
-            print("  le blanc sature encore a la pose la plus courte :"
-                  " baisse l'eclairage du plateau.")
+            print("  LE BLANC SATURE ENCORE au reglage le plus sombre.")
+            print("  La camera est a bout : c'est l'eclairage du plateau qui")
+            print("  est trop fort. Eloigne la lampe, oriente-la vers le")
+            print("  plafond, ou intercale une feuille de papier calque.")
     return int(e), p99, brules
