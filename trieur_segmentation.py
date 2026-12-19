@@ -58,6 +58,14 @@ ECHELLE = 0.5            # calcul a demi-definition
 # Les boutons SEUIL - et SEUIL + de l'outil de collecte restent utiles pour
 # l'ajuster a l'eclairage une fois celui-ci diffus.
 SEUIL_L = 32
+# SEUIL DE COULEUR. C'est par lui que passe l'ombre, le plus souvent, et
+# non par la luminance : une ombre portee n'est eclairee que par la lumiere
+# ambiante, dont la temperature de couleur differe de celle de la lampe.
+# Elle est donc TEINTEE par rapport au fond - nettement chaude sur le
+# montage du 19 decembre - et franchit ce seuil quoi qu'on fasse de
+# l'autre. Cela explique l'observation qui m'avait egare : a un seuil de
+# luminance de 160, le dessus d'une self disparaissait tandis que son ombre
+# restait. Les deux etaient retenus par des tests differents.
 SEUIL_AB = 14            # ecart de couleur |da| + |db|
 AIRE_MIN = 60            # px de l'image pleine : un 1812 vaut ~140 px en A4
 AIRE_MAX_FRACTION = 0.08  # au-dela, c'est une main ou plusieurs pieces collees

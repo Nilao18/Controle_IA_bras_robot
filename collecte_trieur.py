@@ -29,11 +29,16 @@ COLLECTE, famille par famille :
 L'avancement est conserve d'une session a l'autre dans _avancement.json :
 la collecte peut etre interrompue et reprise sans rien recommencer.
 
-  SEUIL - et SEUIL + reglent le seuil de luminance de la segmentation,
-  masque sous les yeux. Il depend de l'eclairage et aucune valeur par
-  defaut ne peut le deviner : trop bas, l'ombre portee entre dans le cadre
-  de decoupe ; trop haut, les pieces grises disparaissent. Viser le plus
-  BAS qui exclut encore l'ombre.
+  En vue MASQUE apparaissent quatre boutons de reglage. Un pixel est
+  retenu s'il differe du fond EN LUMINANCE ou EN COULEUR, et chaque seuil
+  attrape un genre d'ombre different :
+    LUM -/+   : ombre neutre, qui assombrit sans teinter.
+    COUL -/+  : ombre TEINTEE - le cas courant, car une ombre n'est
+                eclairee que par l'ambiance, dont la temperature de couleur
+                differe de la lampe. Monter le seuil de luminance ne peut
+                alors rien y faire.
+  Viser les valeurs les plus BASSES qui excluent encore l'ombre, puis
+  verifier avec une piece CLAIRE qu'elle est toujours vue.
 
 Touches, si un clavier est branche : espace capturer, P point, F fond,
 M masque, S passer, U annuler, + et - seuil, Q / Echap fermer.
@@ -284,7 +289,8 @@ class Ecran:
         # etat
         valides = sum(p.valide for p in trouvees)
         motifs = sorted({p.motif for p in trouvees if not p.valide})
-        ligne = "%d piece(s) valide(s)   -   seuil %d" % (valides, seg.SEUIL_L)
+        ligne = ("%d piece(s) valide(s)   -   lum %d   coul %d"
+                 % (valides, seg.SEUIL_L, seg.SEUIL_AB))
         if motifs:
             ligne += "   -   rouge : " + ", ".join(motifs)
         y += texte(c, ligne, W // 2, y, 0.8 * u, GRIS_CLAIR, centre=True) + m // 2
@@ -311,16 +317,29 @@ class Ecran:
         hb = int(110 * u)
         y_bas = H - m - hb
         y_capt = y_bas - m - hb
-        nb = 7
+        nb = 5
         lb = (W - (nb + 1) * m) // nb
         for i, (nom, etiq) in enumerate((("point", "POINT"), ("fond", "FOND"),
                                           ("masque", "MASQUE"),
-                                          ("seuil_moins", "SEUIL -"),
-                                          ("seuil_plus", "SEUIL +"),
                                           ("annuler", "ANNULER"), ("fermer", "FERMER"))):
             x0 = m + i * (lb + m)
             fond = (0, 110, 0) if nom == "masque" and col.voir_masque else GRIS
             self.bouton(c, nom, etiq, x0, y_bas, x0 + lb, y_bas + hb, fond=fond, taille=1.0 * u)
+        # Rangee de reglage des seuils, UNIQUEMENT en vue masque : c'est la
+        # seule vue ou l'on peut juger de leur effet, et le reste du temps
+        # elle n'encombrerait l'ecran pour rien.
+        if col.voir_masque:
+            hs = int(80 * u)
+            y_seuils = y_capt - m - hs
+            ls = (W - 5 * m) // 4
+            for i, (nom, etiq) in enumerate((("lum_moins", "LUM -"),
+                                             ("lum_plus", "LUM +"),
+                                             ("coul_moins", "COUL -"),
+                                             ("coul_plus", "COUL +"))):
+                x0 = m + i * (ls + m)
+                self.bouton(c, nom, etiq, x0, y_seuils, x0 + ls,
+                            y_seuils + hs, fond=(70, 70, 0), taille=0.8 * u)
+
         pret = col.fond is not None and col.famille is not None
         etiq = "CAPTURER"
         if col.famille is not None:
@@ -411,7 +430,8 @@ def principal(device=-1, definition=DEFINITION, exposition=0,
                        ord("m"): "masque", ord("M"): "masque", ord("u"): "annuler",
                        ord("U"): "annuler", ord("p"): "point", ord("P"): "point",
                        ord("s"): "passer", ord("S"): "passer",
-                       ord("+"): "seuil_plus", ord("-"): "seuil_moins",
+                       ord("+"): "lum_plus", ord("-"): "lum_moins",
+                       ord("*"): "coul_plus", ord("/"): "coul_moins",
                        ord("q"): "fermer", ord("Q"): "fermer",
                        27: "fermer"}
             if touche in touches:
@@ -447,14 +467,26 @@ def principal(device=-1, definition=DEFINITION, exposition=0,
                     col.annuler()
                 elif a == "masque":
                     col.voir_masque = not col.voir_masque
-                elif a in ("seuil_moins", "seuil_plus"):
+                elif a in ("coul_moins", "coul_plus"):
+                    # L'OMBRE PASSE SOUVENT PAR ICI, pas par la luminance.
+                    # Une ombre n'est eclairee que par l'ambiance, dont la
+                    # temperature de couleur differe de la lampe : elle est
+                    # donc TEINTEE par rapport au fond et franchit le seuil
+                    # de couleur, quoi qu'on fasse du seuil de luminance.
+                    seg.SEUIL_AB = int(max(4, min(80, seg.SEUIL_AB
+                                                  + (3 if a == "coul_plus" else -3))))
+                    col.voir_masque = True
+                    col.dire("Seuil de couleur : %d. C'est lui qui retient"
+                             " une ombre TEINTEE." % seg.SEUIL_AB, JAUNE)
+                elif a in ("lum_moins", "lum_plus", "seuil_moins", "seuil_plus"):
                     # Reglage EN DIRECT, masque sous les yeux : c'est le seul
                     # moyen honnete de choisir ce seuil, qui depend de
                     # l'eclairage et qu'aucune valeur par defaut ne peut
                     # deviner. Trop bas, l'ombre portee entre dans le cadre ;
                     # trop haut, les pieces grises disparaissent.
+                    hausse = a in ("lum_plus", "seuil_plus")
                     seg.SEUIL_L = int(_borne_seuil(
-                        seg.SEUIL_L + (5 if a == "seuil_plus" else -5)))
+                        seg.SEUIL_L + (5 if hausse else -5)))
                     col.voir_masque = True
                     col.dire("Seuil de luminance : %d. Vise le plus BAS qui"
                              " exclut encore l'ombre." % seg.SEUIL_L, JAUNE)
