@@ -41,6 +41,11 @@ SUIVIS = ("exposure_time_absolute", "gain", "focus_absolute",
 
 _derniere = [None]
 _valeurs = [{}]
+# Maximum de nettete observe depuis le lancement. Sert a TROUVER LA DISTANCE
+# DE MISE AU POINT MINIMALE : on eloigne lentement la camera et on regarde
+# ou le maximum cesse de monter. Un chiffre instantane ne permet pas ce
+# reglage, puisqu'il faut regarder l'ecran et bouger la camera en meme temps.
+_record = [0.0]
 
 
 def v4l2(device, **valeurs):
@@ -107,9 +112,12 @@ def annoter(img, vals, fps):
     cv2.rectangle(c, (cx - w // 8, cy - h // 8), (cx + w // 8, cy + h // 8),
                   (0, 220, 0), 2)
 
+    n = nettete_centre(img)
+    if n > _record[0]:
+        _record[0] = n
     lignes = [
-        "%d x %d   %.1f img/s   nettete centre %.0f" % (w, h, fps,
-                                                        nettete_centre(img)),
+        "%d x %d   %.1f img/s   nettete centre %.0f   (record %.0f)"
+        % (w, h, fps, n, _record[0]),
         "blanc : 99e centile %.0f, %.1f %% de pixels satures" % (p99, brules),
         "pose %s   gain %s   focus %s   blancs %s K" % (
             vals.get("exposure_time_absolute", "?"),
