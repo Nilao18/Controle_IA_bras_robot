@@ -67,7 +67,32 @@ SEUIL_L = 32
 # luminance de 160, le dessus d'une self disparaissait tandis que son ombre
 # restait. Les deux etaient retenus par des tests differents.
 SEUIL_AB = 14            # ecart de couleur |da| + |db|
-AIRE_MIN = 60            # px de l'image pleine : un 1812 vaut ~140 px en A4
+# AIRE MINIMALE D'UNE PIECE, EN MILLIMETRES CARRES et non en pixels.
+#
+# Elle valait 60 px, estimes a l'epoque ou l'on pensait qu'une MLCC 1812
+# ferait 140 px. Dans la configuration mesuree le 19 decembre - 0,122 mm par
+# pixel - une MLCC en fait 966, et 60 px ne representent plus que 0,89 mm2,
+# soit un carre de moins d'un millimetre de cote. Le moindre grain d'ombre
+# etait donc accepte comme une piece, et aucun reglage de seuil ne pouvait
+# y faire quoi que ce soit : ce n'est pas un probleme de contraste mais de
+# taille.
+#
+# Exprimee en mm2, la valeur ne depend plus de la hauteur de la camera ni
+# de la definition : elle dit ce qu'elle veut dire, et suit toute seule un
+# changement de montage. 6 mm2 valent 42 % d'une MLCC 1812, la plus petite
+# piece de la demonstration - de quoi rejeter les grains d'ombre sans
+# risquer de perdre une piece vue de profil.
+AIRE_MIN_MM2 = 6.0
+MM_PAR_PX = 250.0 / 2048.0      # mesure a la regle, camera a 190 mm
+AIRE_MIN = AIRE_MIN_MM2 / (MM_PAR_PX ** 2)      # px de l'image pleine
+
+
+def regler_echelle(mm_par_px):
+    """Recalcule l'aire minimale pour une autre hauteur de camera."""
+    global MM_PAR_PX, AIRE_MIN
+    MM_PAR_PX = float(mm_par_px)
+    AIRE_MIN = AIRE_MIN_MM2 / (MM_PAR_PX ** 2)
+    return AIRE_MIN
 AIRE_MAX_FRACTION = 0.08  # au-dela, c'est une main ou plusieurs pieces collees
 MARGE = 0.25             # marge de la decoupe, en fraction du cote
 BORD = 4                 # px : piece touchant le bord de l'image = coupee
@@ -121,7 +146,7 @@ def pieces(img, fond):
     trouvees = []
     for c in contours:
         aire = cv2.contourArea(c) * k * k
-        if aire < AIRE_MIN / 4:          # bruit : pas meme affiche
+        if aire < AIRE_MIN / 2:          # bruit : pas meme affiche
             continue
         x, y, l, h = cv2.boundingRect(c)
         x, y, l, h = int(x * k), int(y * k), int(l * k), int(h * k)
