@@ -28,10 +28,11 @@ import numpy as np
 # camera a 190 mm au-dessus du plateau, 250 mm de large visibles, soit
 # 0,122 mm/px et 37 px sur une MLCC 1812 - au-dessus des 31 px qu'on visait.
 # La zone utile, hors de la marge ou la segmentation rejette les pieces qui
-# touchent le bord, fait 238 x 178 mm : un plateau A5 y tient avec de la
-# marge. focus_absolute = 200.
+# touchent le bord, fait 228 x 171 mm, mesuree elle aussi : un plateau A5
+# (210 x 148) y tient avec de la marge. focus_absolute = 200.
 HAUTEUR_MM = 190.0
 LARGEUR_VUE_MM = 250.0
+LARGEUR_UTILE_MM = 228.0
 FOCUS_SERVICE = 200
 CHAMP_H_DEG = 66.6                      # 2*atan(250/(2*190))
 MM_PAR_PX = LARGEUR_VUE_MM / 2048.0     # 0,122 mm/px
