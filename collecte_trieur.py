@@ -4,9 +4,11 @@
 Mode d'emploi, sans clavier.
 
 REGLAGE, une fois, et a refaire si la camera ou l'eclairage bougent :
-  1. Pose UNE piece au centre du plateau, puis clic sur POINT. L'autofocus
-     a besoin de contraste : sur un plateau blanc et vide il n'accroche
-     rien. La valeur trouvee est ensuite FIGEE pour toute la collecte.
+  1. La mise au point de service (focus 200, soit 19-20 cm) est posee au
+     demarrage : si la camera est a cette hauteur, il n'y a rien a faire.
+     Sinon, pose UNE piece bien contrastee au centre et clique sur POINT :
+     la plage est balayee et la plus nette gardee. C'est un balayage et non
+     un autofocus, qui ne repond pas sur ce module.
   2. Retire TOUT du plateau, puis clic sur FOND. C'est l'image a laquelle
      toutes les autres seront comparees.
   3. Clic sur MASQUE pour verifier ce que la segmentation voit : une piece
@@ -62,8 +64,9 @@ import trieur_segmentation as seg
 # pixel, et une MLCC 1812 fait une trentaine de pixels de large.
 DEFINITION = (2048, 1536)
 
-from trieur_camera import (faire_le_point, hautes_lumieres, lire_controle,
-                           ouvrir, regler_exposition, trouver_device, v4l2)
+from trieur_camera import (FOCUS_SERVICE, balayer_focus, hautes_lumieres,
+                           lire_controle, ouvrir, regler_exposition,
+                           trouver_device, v4l2)
 FENETRE = "collecte trieur"
 RACINE = os.path.expanduser("~/dataset_trieur")
 JOURNAL = os.path.expanduser("~/collecte_trieur.log")
@@ -343,7 +346,8 @@ class Ecran:
         return c
 
 
-def principal(device=-1, definition=DEFINITION, exposition=0):
+def principal(device=-1, definition=DEFINITION, exposition=0,
+              focus=FOCUS_SERVICE):
     if device < 0:
         device = trouver_device()
     cap, _obtenue = ouvrir(device, *definition)
@@ -354,6 +358,10 @@ def principal(device=-1, definition=DEFINITION, exposition=0):
     # brule. Sur fond blanc le critere n'est pas la luminosite moyenne mais
     # la saturation : un plateau brule n'a plus de texture, et la
     # segmentation ne peut plus y distinguer une piece claire.
+    # La mise au point de service, posee d'emblee : l'autofocus ne repond pas
+    # sur ce module, et 200 correspond a 19-20 cm, la hauteur retenue.
+    v4l2(device, focus_absolute=focus)
+
     if exposition:
         v4l2(device, exposure_time_absolute=exposition)
         print("exposition imposee a %d" % exposition)
@@ -398,10 +406,17 @@ def principal(device=-1, definition=DEFINITION, exposition=0):
             while actions:
                 a = actions.pop(0)
                 if a == "point":
-                    col.dire("Mise au point en cours, ne bouge rien...", JAUNE)
+                    # BALAYAGE, PAS AUTOFOCUS. focus_automatic_continuous ne
+                    # deplace jamais la valeur sur ce module, verifie quatre
+                    # fois ; focus_absolute, lui, repond parfaitement. On
+                    # parcourt donc la plage et on garde le plus net, en
+                    # mesurant sur le carre central - d'ou la consigne de
+                    # poser une piece au milieu du plateau.
+                    col.dire("Balayage de la mise au point, ne bouge rien...",
+                             JAUNE)
                     cv2.imshow(FENETRE, ecran.composer(img, [], None, col))
                     cv2.waitKey(1)
-                    col.focus = faire_le_point(cap, device)
+                    col.focus = balayer_focus(cap, device)
                     # Le fond devient caduc : changer la mise au point change
                     # la taille apparente de tout ce que voit la camera.
                     col.fond = None
@@ -444,10 +459,13 @@ if __name__ == "__main__":
                        help="definition de collecte (defaut %dx%d)" % DEFINITION)
         p.add_argument("--exposition", type=int, default=0,
                        help="imposer exposure_time_absolute au lieu de le regler")
+        p.add_argument("--focus", type=int, default=FOCUS_SERVICE,
+                       help="focus_absolute ; %d correspond a 19-20 cm"
+                            % FOCUS_SERVICE)
         a_ = p.parse_args()
         principal(a_.device,
                   tuple(int(v) for v in a_.definition.lower().split("x")),
-                  a_.exposition)
+                  a_.exposition, a_.focus)
     except Exception:
         with open(JOURNAL, "a") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + traceback.format_exc() + "\n")

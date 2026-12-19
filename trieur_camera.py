@@ -24,8 +24,17 @@ import numpy as np
 # ne vaut pas ici. Il faudra un nouveau damier a cette definition avant de
 # faire atteindre les pieces par le bras ; la classification, elle, n'a
 # besoin d'aucune calibration.
-CHAMP_H_DEG = 61.2
-MM_PAR_PX_A_300 = 355.0 / 2048.0        # 0,173 mm/px a 300 mm de hauteur
+# CONFIGURATION DE SERVICE, MESUREE A LA REGLE le 19 decembre et figee :
+# camera a 190 mm au-dessus du plateau, 250 mm de large visibles, soit
+# 0,122 mm/px et 37 px sur une MLCC 1812 - au-dessus des 31 px qu'on visait.
+# La zone utile, hors de la marge ou la segmentation rejette les pieces qui
+# touchent le bord, fait 238 x 178 mm : un plateau A5 y tient avec de la
+# marge. focus_absolute = 200.
+HAUTEUR_MM = 190.0
+LARGEUR_VUE_MM = 250.0
+FOCUS_SERVICE = 200
+CHAMP_H_DEG = 66.6                      # 2*atan(250/(2*190))
+MM_PAR_PX = LARGEUR_VUE_MM / 2048.0     # 0,122 mm/px
 
 # PLAGE DE MISE AU POINT : CE MODULE EST UN MACRO. Mesure au metre par
 # Quentin le 19 decembre, en reglant le focus depuis l'application Camera de
@@ -167,6 +176,78 @@ def ouvrir(device, largeur, hauteur, bavard=True):
         print("camera prete en %.1f s (%dx%d)"
               % (time.time() - t0, obtenue[0], obtenue[1]))
     return cap, obtenue
+
+
+def balayer_focus(cap, device, pas=12, mini=None):
+    """Parcourt focus_absolute et mesure la nettete, en RELISANT ce qu'on ecrit.
+
+    Deux precautions, chacune payee une fois :
+
+    - RELIRE LA VALEUR. Un balayage qui ne verifie pas que le pilote a
+      accepte la consigne ne mesure rien : une courbe plate avec un seul
+      point haut ressemble a un objectif qui n'a jamais bouge, et c'est
+      exactement ce que c'etait en decembre.
+    - MESURER AU CENTRE. Le plateau est quasi vide ; une nettete calculee
+      sur toute l'image serait celle du papier. On ne regarde donc que le
+      carre central, la ou la consigne demande de poser la piece.
+    """
+    lo, hi = bornes_controle(device, "focus_absolute") or (200, 860)
+    if mini is not None:
+        # La plage annoncee par le pilote n'est pas toujours celle que le
+        # moteur accepte. Si la nettete monte encore a la borne, l'optimum
+        # est peut-etre dessous : on essaie, et la relecture dira si la
+        # valeur a ete prise ou ramenee a la borne.
+        lo = int(mini)
+    print("\n  balayage de la mise au point, %d a %d" % (lo, hi))
+    print("  Pose une piece BIEN CONTRASTEE au centre et ne bouge plus.\n")
+    print("  %8s %8s %10s" % ("demande", "obtenu", "nettete"))
+    resultats, ecarts = [], 0
+    for i in range(pas):
+        f = lo + (hi - lo) * i // max(1, pas - 1)
+        v4l2(device, focus_absolute=f)
+        time.sleep(0.6)
+        vider(cap, 8)
+        ok, img = cap.read()
+        if not ok:
+            continue
+        relu = lire_controle(device, "focus_absolute")
+        if relu != f:
+            ecarts += 1
+        h, w = img.shape[:2]
+        centre = img[h // 2 - h // 8:h // 2 + h // 8,
+                     w // 2 - w // 8:w // 2 + w // 8]
+        g = cv2.cvtColor(centre, cv2.COLOR_BGR2GRAY)
+        n = float(cv2.Laplacian(g, cv2.CV_64F).var())
+        # On retient la valeur RELUE, pas la demandee : annoncer "plus net a
+        # focus = 0" alors que le pilote l'a ramenee a 200 serait un
+        # mensonge, et la consigne reecrite plus bas serait fausse.
+        resultats.append((relu if relu is not None else f, n))
+        print("  %8d %8s %10.1f  %s"
+              % (f, "ok" if relu == f else str(relu), n,
+                 "#" * min(50, int(n / 2))))
+    if not resultats:
+        return None
+    if ecarts:
+        print("\n  ATTENTION : %d valeurs refusees par le pilote. L'objectif"
+              " n'a pas bouge comme demande." % ecarts)
+    meilleur = max(resultats, key=lambda x: x[1])
+    pire = min(r[1] for r in resultats)
+    print("\n  plus net a focus_absolute = %d (nettete %.1f, la plus floue"
+          " %.1f)" % (meilleur[0], meilleur[1], pire))
+    if meilleur[0] <= 210:
+        print("  Optimum sur la butee basse, qui correspond a 20 cm : c'est")
+        print("  la plus grande distance que ce module macro sait mettre au")
+        print("  point. C'est NORMAL a 19-20 cm de hauteur, et sans")
+        print("  consequence tant que l'image est nette - seule l'image en")
+        print("  juge, pas la position du pic. Si elle est molle, en")
+        print("  revanche, DESCENDS la camera : elle est trop loin.")
+    if meilleur[1] < 3 * max(pire, 0.1):
+        print("  COURBE TROP PLATE : la mise au point ne change presque rien.")
+        print("  Soit l'objectif ne bouge pas, soit le flou vient d'ailleurs")
+        print("  - verifie qu'il ne reste pas un film de protection dessus.")
+    v4l2(device, focus_absolute=meilleur[0])
+    vider(cap, 8)
+    return meilleur[0]
 
 
 def faire_le_point(cap, device, secondes=5.0):
