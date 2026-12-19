@@ -78,9 +78,9 @@ import trieur_segmentation as seg
 # pixel, et une MLCC 1812 fait une trentaine de pixels de large.
 DEFINITION = (2048, 1536)
 
-from trieur_camera import (FOCUS_SERVICE, balayer_focus, hautes_lumieres,
-                           lire_controle, ouvrir, regler_exposition,
-                           trouver_device, v4l2)
+from trieur_camera import (FOCUS_SERVICE, Flux, balayer_focus,
+                           hautes_lumieres, lire_controle, ouvrir,
+                           regler_exposition, trouver_device, v4l2)
 FENETRE = "collecte trieur"
 RACINE = os.path.expanduser("~/dataset_trieur")
 JOURNAL = os.path.expanduser("~/collecte_trieur.log")
@@ -471,6 +471,14 @@ def principal(device=-1, definition=DEFINITION, exposition=0,
         print("exposition imposee a %d" % exposition)
     else:
         regler_exposition(cap, device)
+
+    # A partir d'ici on ne lit plus la camera directement. Un fil la lit
+    # sans relache et ne garde que la derniere image : sinon le tampon V4L2
+    # se remplit - la camera produit plus d'images que la boucle n'en
+    # traite - et l'ecran affiche la scene avec plusieurs secondes de
+    # retard. Mesure avant correctif : cinq secondes.
+    flux = Flux(cap)
+    cap = flux
     col = Collecte()
     ecran = Ecran(*taille_ecran())
     code_orientation, _ = ORIENTATIONS[lire_orientation()]

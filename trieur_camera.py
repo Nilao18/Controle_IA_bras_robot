@@ -8,6 +8,7 @@ plutot que deux copies qui divergeraient a la premiere correction.
 """
 
 import subprocess
+import threading
 import time
 
 import cv2
@@ -127,9 +128,89 @@ def trouver_device():
                         # son flux de metadonnees
 
 
-def vider(cap, n=8):
+class Flux:
+    """Lit la camera en continu et ne garde que la DERNIERE image.
+
+    Sans cela, le tampon V4L2 se remplit. La camera produit 4,2 images par
+    seconde en 2048 x 1536 ; la boucle d'affichage, segmentation comprise,
+    en traite moins. Les images s'accumulent donc dans la file, et chacune
+    affichee est plus vieille que la precedente jusqu'a saturer le tampon :
+    cinq secondes mesurees entre le geste et son apparition a l'ecran.
+
+    Le fil lit sans relache et jette ce que personne n'a pris. La file reste
+    donc vide et la latence retombe a une image, plus le temps de
+    traitement.
+
+    `attendre` sert apres un changement de reglage, la ou l'on jetait des
+    images avec `vider` : il faut des images NEUVES, et la derniere image
+    connue date d'avant le changement.
+    """
+
+    def __init__(self, cap):
+        self.cap = cap
+        self.image = None
+        self.numero = 0
+        self.fin = False
+        self.verrou = threading.Lock()
+        self.fil = threading.Thread(target=self._boucle, daemon=True)
+        self.fil.start()
+
+    def _boucle(self):
+        while not self.fin:
+            ok, img = self.cap.read()
+            if not ok:
+                time.sleep(0.01)
+                continue
+            with self.verrou:
+                self.image, self.numero = img, self.numero + 1
+
+    def read(self):
+        with self.verrou:
+            if self.image is None:
+                return False, None
+            return True, self.image
+
+    def attendre(self, n=8, delai=3.0):
+        """Attend n images neuves. Rend la derniere."""
+        with self.verrou:
+            depart = self.numero
+        t0 = time.time()
+        while time.time() - t0 < delai:
+            with self.verrou:
+                if self.numero - depart >= n:
+                    return True, self.image
+            time.sleep(0.005)
+        return self.read()
+
+    def arreter(self):
+        self.fin = True
+        self.fil.join(timeout=1.0)
+
+    def release(self):
+        """Meme nom que VideoCapture, pour pouvoir remplacer l'un par
+        l'autre sans toucher a l'appelant. Arrete le fil AVANT de liberer
+        la camera, sinon il lirait un peripherique ferme."""
+        self.arreter()
+        self.cap.release()
+
+
+def _tourner(source):
+    """Laisse le flux avancer pendant qu'un automatisme de la camera
+    travaille. Avec un Flux, le fil s'en charge deja : on dort plutot que
+    de tourner a vide."""
+    if hasattr(source, "attendre"):
+        time.sleep(0.03)
+    else:
+        source.read()
+
+
+def vider(source, n=8):
+    """Jette n images. Marche avec un VideoCapture comme avec un Flux."""
+    if hasattr(source, "attendre"):
+        source.attendre(n)
+        return
     for _ in range(n):
-        cap.read()
+        source.read()
 
 
 def ouvrir(device, largeur, hauteur, bavard=True):
@@ -266,7 +347,7 @@ def faire_le_point(cap, device, secondes=5.0):
     v4l2(device, focus_automatic_continuous=1)
     t0 = time.time()
     while time.time() - t0 < secondes:
-        cap.read()
+        _tourner(cap)
     v4l2(device, focus_automatic_continuous=0)
     vider(cap)
     return lire_controle(device, "focus_absolute")
@@ -316,7 +397,7 @@ def regler_exposition(cap, device, cible=235.0, essais=14, bavard=True,
     v4l2(device, auto_exposure=3)
     t0 = time.time()
     while time.time() - t0 < 2.5:
-        cap.read()
+        _tourner(cap)
     e = lire_controle(device, "exposure_time_absolute") or max(lo, hi // 10)
     g = lire_controle(device, "gain")
     v4l2(device, auto_exposure=1, exposure_time_absolute=int(e))
