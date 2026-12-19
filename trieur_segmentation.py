@@ -36,21 +36,28 @@ Piece = namedtuple("Piece", "boite carre aire angle valide motif")
 
 ECHELLE = 0.5            # calcul a demi-definition
 
-# SEUIL DE LUMINANCE, ET L'OMBRE PORTEE. Une ombre assombrit le fond sans le
-# colorer : elle franchit donc le seuil de luminance et pas celui de
-# couleur. Un composant noir mat fait exactement la meme chose. Ce qui les
-# separe n'est pas la nature de l'ecart mais son AMPLITUDE - une ombre
-# portee reduit la luminance d'une fraction, un corps noir l'effondre.
+# SEUIL DE LUMINANCE, ET L'OMBRE PORTEE. L'ombre franchit le seuil de
+# luminance sans franchir celui de couleur, donc elle entre dans le masque
+# et agrandit le cadre de decoupe. Comme elle tourne avec la lampe selon
+# l'endroit du plateau, la piece occupe alors une fraction VARIABLE de la
+# vignette - ce qui gene le plus un classifieur.
 #
-# Le seuil etait a 28, ce qui retenait les ombres : le cadre de decoupe
-# devenait plus grand que la piece, et comme l'ombre tourne avec la lampe
-# selon l'endroit du plateau, la piece occupait une fraction VARIABLE de la
-# vignette. Une echelle qui varie est ce qui gene le plus un classifieur.
+# J'AI CRU POUVOIR LA SEPARER PAR L'AMPLITUDE, en supposant qu'une ombre
+# reduit la luminance d'une fraction la ou un corps noir l'effondre. Mesure
+# du 19 decembre : a un seuil de 160, le dessus d'une self WE-PD disparait
+# du masque alors que son ombre y reste. L'OMBRE EST DONC PLUS SOMBRE QUE
+# LA PIECE, et aucun seuil ne separera jamais deux choses dans cet ordre.
+# C'est le propre d'une source ponctuelle et directe : l'ombre portee n'est
+# eclairee que par la lumiere ambiante.
 #
-# Trop haut, en revanche, et les pieces grises disparaissent. La bonne
-# valeur depend de l'eclairage : elle se regle en direct, en regardant le
-# MASQUE, avec les boutons SEUIL - et SEUIL + de l'outil de collecte.
-SEUIL_L = 70
+# Le remede est l'eclairage, pas le code : une source ETENDUE (lampe
+# dirigee vers un mur ou un plafond clair, papier calque devant la lampe,
+# deux sources opposees, ou un anneau autour de l'objectif) ne porte pas
+# d'ombre dure. Le seuil bas redevient alors le bon reglage.
+#
+# Les boutons SEUIL - et SEUIL + de l'outil de collecte restent utiles pour
+# l'ajuster a l'eclairage une fois celui-ci diffus.
+SEUIL_L = 32
 SEUIL_AB = 14            # ecart de couleur |da| + |db|
 AIRE_MIN = 60            # px de l'image pleine : un 1812 vaut ~140 px en A4
 AIRE_MAX_FRACTION = 0.08  # au-dela, c'est une main ou plusieurs pieces collees
