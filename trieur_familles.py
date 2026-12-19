@@ -10,12 +10,12 @@ from collections import namedtuple
 Famille = namedtuple("Famille", "dossier court serie reference")
 
 FAMILLES = (
-    Famille("mlcc",             "MLCC",       "WCAP-CSGP",     "885012210031"),
-    Famille("elec_cms",         "ELEC CMS",   "WCAP-ASLI",     "865080253011"),
-    Famille("elec_tht",         "ELEC THT",   "WCAP-ATG5",     "860020375017"),
-    Famille("film",             "FILM",       "WCAP-FTBP",     "890303326003CS"),
+    Famille("mlcc",             "WE-CSGP",    "WCAP-CSGP",     "885012210031"),
+    Famille("elec_cms",         "WCAP-ASLI",  "WCAP-ASLI",     "865080253011"),
+    Famille("elec_tht",         "WCAP-ATG5",  "WCAP-ATG5",     "860020375017"),
+    Famille("film",             "WCAP-FTBP",  "WCAP-FTBP",     "890303326003CS"),
     Famille("star_tec",         "STAR-TEC",   "WE-STAR-TEC",   "74271142"),
-    Famille("ferrite_pcb",      "MPSB",       "WE-MPSB",       "74279226101"),
+    Famille("ferrite_pcb",      "WE-MPSB",    "WE-MPSB",       "74279226101"),
     Famille("mode_commun_power", "CMBNC",     "WE-CMBNC",      "7448013501"),
     Famille("mode_commun_data", "CNSW",       "WE-CNSW",       "744235900"),
     Famille("self_blindee",     "WE-PD",      "WE-PD",         "7447709100"),

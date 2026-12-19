@@ -17,6 +17,7 @@
 !cadrage_plateau.py
 !cam_auto.py
 !planche_vignettes.py
+!purger_vignettes.py
 !sonder_affichage.py
 !sonder_carte.py
 !capture_definitions.py
