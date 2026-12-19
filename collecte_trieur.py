@@ -62,130 +62,14 @@ import trieur_segmentation as seg
 # pixel, et une MLCC 1812 fait une trentaine de pixels de large.
 DEFINITION = (2048, 1536)
 
-# Reglages de l'InnoMaker U20CAM-8MP-AF. auto_exposure=1 veut dire MANUEL.
-# L'exposition est FIGEE pendant toute la collecte : la segmentation compare
-# chaque image a un fond photographie une fois, donc une exposition qui
-# derive deplacerait le fond sous les pieces.
-CONTROLES = {
-    "white_balance_automatic": 0,
-    "auto_exposure": 1,
-    "exposure_dynamic_framerate": 0,
-    "focus_automatic_continuous": 0,
-    "zoom_absolute": 100,
-}
+from trieur_camera import (faire_le_point, hautes_lumieres, lire_controle,
+                           ouvrir, regler_exposition, trouver_device, v4l2)
 FENETRE = "collecte trieur"
 RACINE = os.path.expanduser("~/dataset_trieur")
 JOURNAL = os.path.expanduser("~/collecte_trieur.log")
 VERT, ROUGE, BLANC = (0, 220, 0), (0, 0, 255), (255, 255, 255)
 GRIS, GRIS_CLAIR, FOND_ECRAN = (90, 90, 90), (150, 150, 150), (17, 17, 17)
 JAUNE = (0, 200, 255)
-
-
-def v4l2(device, **valeurs):
-    """Ecrit des controles V4L2. Silencieux si l'outil ou le controle manque."""
-    if not valeurs:
-        return
-    arg = ",".join("%s=%d" % (k, int(v)) for k, v in valeurs.items())
-    try:
-        subprocess.run(["v4l2-ctl", "-d", "/dev/video%d" % device,
-                        "--set-ctrl=" + arg], check=False, capture_output=True)
-    except FileNotFoundError:
-        pass
-
-
-def lire_controle(device, nom):
-    """Valeur courante d'un controle V4L2, ou None."""
-    try:
-        r = subprocess.run(["v4l2-ctl", "-d", "/dev/video%d" % device,
-                            "-C", nom], capture_output=True, text=True)
-    except FileNotFoundError:
-        return None
-    for ligne in r.stdout.splitlines():
-        if ":" in ligne:
-            try:
-                return int(ligne.split(":")[1])
-            except ValueError:
-                pass
-    return None
-
-
-def trouver_device():
-    """Le /dev/videoN de la camera USB, via la detection de bras_main."""
-    try:
-        from bras_main import trouver_camera
-        return trouver_camera(640, 480, bavard=False)
-    except Exception:
-        return 2            # la InnoMaker se presente sur video2, video3 etant
-                            # son flux de metadonnees
-
-
-def ouvrir_camera(device, largeur, hauteur):
-    """Ouvre la camera et la rend utilisable, dans cet ordre precis.
-
-    Trois pieges, tous payes comptant sur cette camera :
-
-    - OpenCV ouvre en YUYV par defaut, ou le capteur s'effondre a quelques
-      images par seconde en haute definition. Le format se force AVANT la
-      definition.
-    - OUVRIR LE PERIPHERIQUE REMET LES CONTROLES A LEUR DEFAUT. Les ecrire
-      avant VideoCapture ne sert donc a rien ; ils viennent apres.
-    - les premieres images sortent pendant que le capteur etablit son
-      exposition. Prendre un FOND la-dessus fausserait toute la collecte,
-      puisque chaque image lui sera ensuite comparee.
-    """
-    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
-    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, largeur)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, hauteur)
-    if not cap.isOpened():
-        raise SystemExit("camera /dev/video%d inaccessible" % device)
-    v4l2(device, **CONTROLES)
-
-    obtenue = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-               int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
-    if obtenue != (largeur, hauteur):
-        print("ATTENTION : definition demandee %dx%d, obtenue %dx%d"
-              % (largeur, hauteur, obtenue[0], obtenue[1]))
-
-    # chauffe : on attend que la luminosite cesse de deriver
-    t0, precedente, stables = time.time(), None, 0
-    while time.time() - t0 < 5.0:
-        ok, img = cap.read()
-        if not ok or img is None or not img.size:
-            continue
-        lum = float(img[::16, ::16].mean())
-        if precedente is not None and abs(lum - precedente) < 0.5:
-            stables += 1
-            if stables >= 5:
-                break
-        else:
-            stables = 0
-        precedente = lum
-    print("camera prete en %.1f s (%dx%d, luminosite %.0f)"
-          % (time.time() - t0, obtenue[0], obtenue[1], precedente or 0.0))
-    return cap
-
-
-def faire_le_point(cap, device, secondes=5.0):
-    """Laisse l'autofocus trouver le plan du plateau, puis FIGE sa valeur.
-
-    L'autofocus a detection de phase sait ou est le plan net bien mieux
-    qu'un balayage a l'aveugle. On le laisse travailler sur la scene reelle,
-    on relit focus_absolute pour savoir ce qu'il a choisi, et on le coupe en
-    gardant cette valeur - une mise au point qui derive en cours de collecte
-    changerait la taille apparente des pieces d'une capture a l'autre.
-
-    Il lui faut de quoi accrocher : sur un plateau blanc et vide il n'a
-    aucun contraste, d'ou la consigne de poser une piece au centre.
-    """
-    v4l2(device, focus_automatic_continuous=1)
-    t0 = time.time()
-    while time.time() - t0 < secondes:
-        cap.read()
-    v4l2(device, focus_automatic_continuous=0)
-    for _ in range(8):
-        cap.read()
-    return lire_controle(device, "focus_absolute")
 
 
 def _couper(texte_, largeur):
@@ -459,10 +343,22 @@ class Ecran:
         return c
 
 
-def principal(device=-1, definition=DEFINITION):
+def principal(device=-1, definition=DEFINITION, exposition=0):
     if device < 0:
         device = trouver_device()
-    cap = ouvrir_camera(device, *definition)
+    cap, _obtenue = ouvrir(device, *definition)
+
+    # L'EXPOSITION D'ABORD, et FIGEE. La camera est en manuel ; sans ce
+    # reglage elle garde la pose laissee par le programme precedent, et un
+    # plateau blanc vu avec la pose du pilotage du bras est entierement
+    # brule. Sur fond blanc le critere n'est pas la luminosite moyenne mais
+    # la saturation : un plateau brule n'a plus de texture, et la
+    # segmentation ne peut plus y distinguer une piece claire.
+    if exposition:
+        v4l2(device, exposure_time_absolute=exposition)
+        print("exposition imposee a %d" % exposition)
+    else:
+        regler_exposition(cap, device)
     col = Collecte()
     ecran = Ecran(*taille_ecran())
     code_orientation, _ = ORIENTATIONS[lire_orientation()]
@@ -546,9 +442,12 @@ if __name__ == "__main__":
                        help="/dev/videoN ; -1 = detection automatique")
         p.add_argument("--definition", default="%dx%d" % DEFINITION,
                        help="definition de collecte (defaut %dx%d)" % DEFINITION)
+        p.add_argument("--exposition", type=int, default=0,
+                       help="imposer exposure_time_absolute au lieu de le regler")
         a_ = p.parse_args()
         principal(a_.device,
-                  tuple(int(v) for v in a_.definition.lower().split("x")))
+                  tuple(int(v) for v in a_.definition.lower().split("x")),
+                  a_.exposition)
     except Exception:
         with open(JOURNAL, "a") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + traceback.format_exc() + "\n")

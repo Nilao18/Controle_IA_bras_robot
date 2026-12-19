@@ -45,87 +45,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import cv2
 import numpy as np
 
-# Champ horizontal de l'InnoMaker U20CAM-8MP-AF, mesure au damier le 16/12.
-# Le capteur etant en 4:3 comme les definitions utilisees ici, le champ ne
-# depend pas de la definition : seule la taille du pixel change.
-CHAMP_H_DEG = 46.0
+from trieur_camera import (CHAMP_H_DEG, faire_le_point, hautes_lumieres,
+                           lire_controle, ouvrir, regler_exposition,
+                           trouver_device, v4l2)
+
 DEFINITION = (2048, 1536)      # la meme que la collecte, sinon on cadre a cote
 MLCC_MM = 4.5                  # cote long d'un boitier 1812
 PORT = 8081                    # 8080 est pris par le simulateur du bras
 
-CONTROLES = {
-    "white_balance_automatic": 0,
-    "auto_exposure": 1,                 # 1 = MANUEL en V4L2
-    "exposure_dynamic_framerate": 0,
-    "focus_automatic_continuous": 0,
-    "zoom_absolute": 100,
-}
-
-_derniere = [None]             # derniere image encodee, partagee avec le serveur
-
-
-def v4l2(device, **valeurs):
-    if not valeurs:
-        return
-    arg = ",".join("%s=%d" % (k, int(v)) for k, v in valeurs.items())
-    try:
-        subprocess.run(["v4l2-ctl", "-d", "/dev/video%d" % device,
-                        "--set-ctrl=" + arg], check=False, capture_output=True)
-    except FileNotFoundError:
-        pass
-
-
-def lire_controle(device, nom):
-    try:
-        r = subprocess.run(["v4l2-ctl", "-d", "/dev/video%d" % device,
-                            "-C", nom], capture_output=True, text=True)
-    except FileNotFoundError:
-        return None
-    for ligne in r.stdout.splitlines():
-        if ":" in ligne:
-            try:
-                return int(ligne.split(":")[1])
-            except ValueError:
-                pass
-    return None
-
-
-def trouver_device():
-    try:
-        from bras_main import trouver_camera
-        return trouver_camera(640, 480, bavard=False)
-    except Exception:
-        return 2
-
-
-def ouvrir(device, largeur, hauteur):
-    """MJPG avant la definition, controles apres l'ouverture, puis chauffe."""
-    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
-    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, largeur)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, hauteur)
-    if not cap.isOpened():
-        raise SystemExit("camera /dev/video%d inaccessible" % device)
-    v4l2(device, **CONTROLES)
-    for _ in range(30):
-        cap.read()
-    return cap
-
-
-def faire_le_point(cap, device, secondes=5.0):
-    """Autofocus sur la scene reelle, puis la valeur trouvee est figee.
-
-    Il lui faut du contraste : sur un plateau blanc et vide il n'accroche
-    rien, d'ou la consigne de poser une piece au centre avant.
-    """
-    v4l2(device, focus_automatic_continuous=1)
-    t0 = time.time()
-    while time.time() - t0 < secondes:
-        cap.read()
-    v4l2(device, focus_automatic_continuous=0)
-    for _ in range(8):
-        cap.read()
-    return lire_controle(device, "focus_absolute")
+_derniere = [None]      # derniere image encodee, partagee avec le serveur
 
 
 def nettete(img):
@@ -179,9 +107,13 @@ def annoter(img, plateau_mm, vu_mm, focus, fps):
     cv2.line(c, (cx - 40, cy), (cx + 40, cy), vert, 2)
     cv2.line(c, (cx, cy - 40), (cx, cy + 40), vert, 2)
 
+    p99, brules = hautes_lumieres(img)
     lignes = ["%d x %d   %.1f img/s   nettete %.0f" % (w, h, fps, nettete(img))]
     if focus is not None:
         lignes[0] += "   focus %d" % focus
+    etat = "OK" if p99 <= 245 and brules < 1.0 else "BLANC BRULE"
+    lignes.append("blanc : 99e centile %.0f, %.1f %% de pixels satures  -  %s"
+                  % (p99, brules, etat))
     mm_px, d = distance_estimee(w, plateau_mm, vu_mm)
     if mm_px is None:
         # pas de mesure a la regle : on annonce ce que le champ calibre donne
@@ -250,12 +182,16 @@ class Page(BaseHTTPRequestHandler):
 def principal(a):
     device = a.device if a.device >= 0 else trouver_device()
     definition = tuple(int(v) for v in a.definition.lower().split("x"))
-    cap = ouvrir(device, *definition)
-    obtenue = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-               int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
-    if obtenue != definition:
-        print("ATTENTION : demande %dx%d, obtenu %dx%d"
-              % (definition + obtenue))
+    cap, obtenue = ouvrir(device, *definition)
+
+    # L'EXPOSITION D'ABORD. La camera est en manuel ; sans cette etape elle
+    # garde la pose laissee par le programme precedent, et un plateau blanc
+    # vu avec la pose du pilotage du bras est entierement brule.
+    if a.exposition:
+        v4l2(device, exposure_time_absolute=a.exposition)
+        print("exposition imposee a %d" % a.exposition)
+    else:
+        regler_exposition(cap, device, cible=a.blanc)
 
     focus = lire_controle(device, "focus_absolute")
     if a.point:
@@ -311,6 +247,11 @@ if __name__ == "__main__":
     p.add_argument("--vu", type=float, default=0,
                    help="largeur reellement visible mesuree a la regle, en mm."
                         " Elle fait foi et donne les vrais mm/px")
+    p.add_argument("--exposition", type=int, default=0,
+                   help="imposer exposure_time_absolute au lieu de le regler")
+    p.add_argument("--blanc", type=float, default=235.0,
+                   help="99e centile vise pour le blanc du plateau"
+                        " (defaut 235 : franc mais non sature)")
     p.add_argument("--point", action="store_true",
                    help="faire la mise au point au demarrage")
     p.add_argument("--port", type=int, default=PORT)
