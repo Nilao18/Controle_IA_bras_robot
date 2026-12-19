@@ -328,9 +328,14 @@ class Ecran:
         # Rangee de reglage des seuils, UNIQUEMENT en vue masque : c'est la
         # seule vue ou l'on peut juger de leur effet, et le reste du temps
         # elle n'encombrerait l'ecran pour rien.
+        # `y_fin_grille` est le bas de la zone laissee a la grille des
+        # familles. La grille remplit tout l'espace disponible : sans cette
+        # reserve, elle est dessinee APRES et recouvre ces boutons.
+        y_fin_grille = y_capt
         if col.voir_masque:
             hs = int(80 * u)
             y_seuils = y_capt - m - hs
+            y_fin_grille = y_seuils
             ls = (W - 5 * m) // 4
             for i, (nom, etiq) in enumerate((("lum_moins", "LUM -"),
                                              ("lum_plus", "LUM +"),
@@ -357,7 +362,7 @@ class Ecran:
 
         # grille des familles, dans la place restante
         rangs = -(-len(FAMILLES) // self.COLONNES)
-        hc = (y_capt - m - y - (rangs - 1) * (m // 2)) // rangs
+        hc = (y_fin_grille - m - y - (rangs - 1) * (m // 2)) // rangs
         lc = (W - (self.COLONNES + 1) * m) // self.COLONNES
         for i, f in enumerate(FAMILLES):
             r, k = divmod(i, self.COLONNES)
