@@ -598,10 +598,17 @@ if __name__ == "__main__":
                        help="definition de collecte (defaut %dx%d)" % DEFINITION)
         p.add_argument("--exposition", type=int, default=0,
                        help="imposer exposure_time_absolute au lieu de le regler")
+        p.add_argument("--fermeture", type=int, default=0,
+                       help="noyau de fermeture du masque, en px de l'image"
+                            " reduite. 0 = defaut (3). Essayer 15 pour une"
+                            " piece eclatee en plusieurs morceaux, comme une"
+                            " LED verte sur plateau vert")
         p.add_argument("--focus", type=int, default=FOCUS_SERVICE,
                        help="focus_absolute ; %d correspond a 19-20 cm"
                             % FOCUS_SERVICE)
         a_ = p.parse_args()
+        if a_.fermeture:
+            seg.FERMETURE = a_.fermeture
         principal(a_.device,
                   tuple(int(v) for v in a_.definition.lower().split("x")),
                   a_.exposition, a_.focus)

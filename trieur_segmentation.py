@@ -82,6 +82,13 @@ SEUIL_AB = 14            # ecart de couleur |da| + |db|
 # changement de montage. 6 mm2 valent 42 % d'une MLCC 1812, la plus petite
 # piece de la demonstration - de quoi rejeter les grains d'ombre sans
 # risquer de perdre une piece vue de profil.
+# Taille du noyau de fermeture, en pixels de l'image reduite. 3 = le
+# comportement d'origine, qui rebouche les trous sans rien recoller. Au-dela,
+# les fragments d'une meme piece se rejoignent : indispensable pour une piece
+# dont le corps ne se detache pas du plateau et dont seules les pattes sont
+# vues. Voir le commentaire dans masque().
+FERMETURE = 3
+
 AIRE_MIN_MM2 = 6.0
 MM_PAR_PX = 250.0 / 2048.0      # mesure a la regle, camera a 190 mm
 AIRE_MIN = AIRE_MIN_MM2 / (MM_PAR_PX ** 2)      # px de l'image pleine
@@ -132,6 +139,25 @@ def masque(img, fond):
     m = ((dL > SEUIL_L) | (dab > SEUIL_AB)).astype(np.uint8) * 255
     noyau = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, noyau)              # poussieres
+    # FERMETURE. Elle rebouche les trous, et surtout elle RECOLLE les
+    # fragments d'une meme piece. Une LED verte translucide sur plateau
+    # vert ne differe du fond ni en teinte ni en luminance : seules ses
+    # pattes metalliques ressortent, et la piece se retrouve eclatee en
+    # deux ou trois morceaux distants d'une trentaine de pixels.
+    #
+    # MESURE, parce qu'une fermeture comble un ecart NETTEMENT PLUS PETIT
+    # que son noyau - elle dilate puis erode, et l'erosion redetruit un pont
+    # trop mince. Sur un ecart de 12 px a cette echelle : 15 ne recolle
+    # rien, 21 recolle. Et avec un noyau de 25, deux pieces distinctes ne
+    # fusionnent qu'en dessous de 12 mm d'ecart - bien moins que les 2 cm
+    # demandes a la pose.
+    #
+    # Elle arrondit cependant les contours et avale un peu d'ombre, d'ou un
+    # defaut prudent et un reglage par famille.
+    if FERMETURE > 3:
+        gros = cv2.getStructuringElement(cv2.MORPH_ELLIPSE,
+                                         (FERMETURE, FERMETURE))
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, gros)
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, noyau, iterations=2)  # trous
     return m
 
