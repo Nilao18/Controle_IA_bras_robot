@@ -27,6 +27,23 @@ import numpy as np
 CHAMP_H_DEG = 61.2
 MM_PAR_PX_A_300 = 355.0 / 2048.0        # 0,173 mm/px a 300 mm de hauteur
 
+# PLAGE DE MISE AU POINT : CE MODULE EST UN MACRO. Mesure au metre par
+# Quentin le 19 decembre, en reglant le focus depuis l'application Camera de
+# Windows : net a 5,5 cm au maximum du reglage, 10 cm a 25 %, 12 cm a 12 %,
+# 20 cm au minimum - et RIEN AU-DELA DE 20 CM.
+#
+# focus_absolute = 200 n'est donc pas la position la plus proche mais la
+# plus LOINTAINE, et elle vaut 20 cm. C'est pourquoi un balayage trouve
+# toujours 200 quand la camera est a 21 ou 25 cm : elle est deja au-dela de
+# ce que l'optique atteint, et bute contre sa limite en faisant de son mieux.
+#
+# L'autofocus, lui, ne repond pas sous V4L2 : focus_automatic_continuous=1
+# ne deplace jamais la valeur, verifie trois fois. On travaille donc en
+# manuel, par balayage.
+FOCUS_PAR_DISTANCE = {       # focus_absolute -> distance nette, en mm
+    200: 200, 280: 120, 365: 100, 530: 60, 860: 55,
+}
+
 # Reglages communs. auto_exposure=1 veut dire MANUEL en V4L2, pas
 # automatique. Tout est fige pendant la collecte : la segmentation compare
 # chaque image a un fond photographie une fois, donc la moindre derive
