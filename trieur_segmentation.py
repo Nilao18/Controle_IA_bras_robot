@@ -143,10 +143,25 @@ def pieces(img, fond):
 
 
 def decouper(img, piece):
-    """Decoupe carree de la piece, completee en blanc si elle deborde."""
+    """Decoupe carree de la piece, completee par la COULEUR DU PLATEAU si
+    elle deborde du cadre.
+
+    Le remplissage etait blanc, ce qui ne se voyait pas tant que le plateau
+    l'etait aussi. Sur un plateau vert il laisse une bande blanche franche
+    dans les vignettes des pieces posees pres d'un bord - quatre a cinq sur
+    cinquante au releve du 19 decembre. Un classifieur apprend tres
+    volontiers ce genre d'artefact, surtout s'il ne se produit que dans
+    certaines familles : la bande deviendrait un indice d'appartenance.
+
+    La couleur de remplissage est prise sur l'image elle-meme, a sa
+    mediane : le plateau domine largement, donc sa mediane est sa couleur.
+    Le raccord devient invisible, et il suit automatiquement un changement
+    de plateau ou d'eclairage.
+    """
     H, W = img.shape[:2]
     x, y, cote = piece.carre
-    sortie = np.full((cote, cote, 3), 255, np.uint8)
+    fond = np.median(img.reshape(-1, 3)[::97], axis=0).astype(np.uint8)
+    sortie = np.full((cote, cote, 3), fond, np.uint8)
     x0, y0 = max(0, x), max(0, y)
     x1, y1 = min(W, x + cote), min(H, y + cote)
     if x1 > x0 and y1 > y0:
