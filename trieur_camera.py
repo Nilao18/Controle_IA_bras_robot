@@ -13,12 +13,19 @@ import time
 import cv2
 import numpy as np
 
-# Champ horizontal mesure au damier le 16 decembre (fx = 754,7 px en
-# 640 x 480). Le capteur de l'IMX319 est en 4:3 comme les definitions
-# utilisees ici, donc le champ ne devrait pas dependre de la definition -
-# mais c'est une DEDUCTION, pas une mesure : l'ancienne camera recadrait
-# silencieusement selon la definition. A verifier a la regle.
-CHAMP_H_DEG = 46.0
+# Champ horizontal en 2048 x 1536, MESURE a la regle le 19 decembre :
+# 355 mm de large vus a 300 mm de hauteur. J'avais suppose 46 degres, par
+# mise a l'echelle de la calibration du bras (fx = 754,7 px en 640 x 480) et
+# parce que le capteur est en 4:3 comme les deux definitions. C'ETAIT FAUX :
+# le 640 x 480 est un RECADRAGE CENTRAL qui ne voit que 72 % de la largeur,
+# exactement comme le faisait l'ancienne camera.
+#
+# Consequence a ne pas oublier : la calibration optique de ~/bras_objectif.json
+# ne vaut pas ici. Il faudra un nouveau damier a cette definition avant de
+# faire atteindre les pieces par le bras ; la classification, elle, n'a
+# besoin d'aucune calibration.
+CHAMP_H_DEG = 61.2
+MM_PAR_PX_A_300 = 355.0 / 2048.0        # 0,173 mm/px a 300 mm de hauteur
 
 # Reglages communs. auto_exposure=1 veut dire MANUEL en V4L2, pas
 # automatique. Tout est fige pendant la collecte : la segmentation compare

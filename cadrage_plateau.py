@@ -45,9 +45,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import cv2
 import numpy as np
 
-from trieur_camera import (CHAMP_H_DEG, faire_le_point, hautes_lumieres,
-                           lire_controle, ouvrir, regler_exposition,
-                           trouver_device, v4l2)
+from trieur_camera import (CHAMP_H_DEG, bornes_controle, faire_le_point,
+                           hautes_lumieres, lire_controle, ouvrir,
+                           regler_exposition, trouver_device, v4l2, vider)
 
 DEFINITION = (2048, 1536)      # la meme que la collecte, sinon on cadre a cote
 MLCC_MM = 4.5                  # cote long d'un boitier 1812
@@ -179,6 +179,63 @@ class Page(BaseHTTPRequestHandler):
         self.wfile.write(corps)
 
 
+def balayer_focus(cap, device, pas=12):
+    """Parcourt focus_absolute et mesure la nettete, en RELISANT ce qu'on ecrit.
+
+    Deux precautions, chacune payee une fois :
+
+    - RELIRE LA VALEUR. Un balayage qui ne verifie pas que le pilote a
+      accepte la consigne ne mesure rien : une courbe plate avec un seul
+      point haut ressemble a un objectif qui n'a jamais bouge, et c'est
+      exactement ce que c'etait en decembre.
+    - MESURER AU CENTRE. Le plateau est quasi vide ; une nettete calculee
+      sur toute l'image serait celle du papier. On ne regarde donc que le
+      carre central, la ou la consigne demande de poser la piece.
+    """
+    bornes = bornes_controle(device, "focus_absolute") or (200, 860)
+    lo, hi = bornes
+    print("\n  balayage de la mise au point, %d a %d" % (lo, hi))
+    print("  Pose une piece BIEN CONTRASTEE au centre et ne bouge plus.\n")
+    print("  %8s %8s %10s" % ("demande", "obtenu", "nettete"))
+    resultats, ecarts = [], 0
+    for i in range(pas):
+        f = lo + (hi - lo) * i // max(1, pas - 1)
+        v4l2(device, focus_absolute=f)
+        time.sleep(0.6)
+        vider(cap, 8)
+        ok, img = cap.read()
+        if not ok:
+            continue
+        relu = lire_controle(device, "focus_absolute")
+        if relu != f:
+            ecarts += 1
+        h, w = img.shape[:2]
+        centre = img[h // 2 - h // 8:h // 2 + h // 8,
+                     w // 2 - w // 8:w // 2 + w // 8]
+        g = cv2.cvtColor(centre, cv2.COLOR_BGR2GRAY)
+        n = float(cv2.Laplacian(g, cv2.CV_64F).var())
+        resultats.append((f, n))
+        print("  %8d %8s %10.1f  %s"
+              % (f, "ok" if relu == f else str(relu), n,
+                 "#" * min(50, int(n / 2))))
+    if not resultats:
+        return None
+    if ecarts:
+        print("\n  ATTENTION : %d valeurs refusees par le pilote. L'objectif"
+              " n'a pas bouge comme demande." % ecarts)
+    meilleur = max(resultats, key=lambda x: x[1])
+    pire = min(r[1] for r in resultats)
+    print("\n  plus net a focus_absolute = %d (nettete %.1f, la plus floue"
+          " %.1f)" % (meilleur[0], meilleur[1], pire))
+    if meilleur[1] < 3 * max(pire, 0.1):
+        print("  COURBE TROP PLATE : la mise au point ne change presque rien.")
+        print("  Soit l'objectif ne bouge pas, soit le flou vient d'ailleurs")
+        print("  - verifie qu'il ne reste pas un film de protection dessus.")
+    v4l2(device, focus_absolute=meilleur[0])
+    vider(cap, 8)
+    return meilleur[0]
+
+
 def principal(a):
     device = a.device if a.device >= 0 else trouver_device()
     definition = tuple(int(v) for v in a.definition.lower().split("x"))
@@ -194,7 +251,9 @@ def principal(a):
         regler_exposition(cap, device, cible=a.blanc)
 
     focus = lire_controle(device, "focus_absolute")
-    if a.point:
+    if a.balayage:
+        focus = balayer_focus(cap, device, a.pas) or focus
+    elif a.point:
         print("mise au point : pose une piece au centre, ne bouge plus...")
         focus = faire_le_point(cap, device)
         print("focus fige a %s" % focus)
@@ -254,5 +313,10 @@ if __name__ == "__main__":
                         " (defaut 235 : franc mais non sature)")
     p.add_argument("--point", action="store_true",
                    help="faire la mise au point au demarrage")
+    p.add_argument("--balayage", action="store_true",
+                   help="parcourir focus_absolute et garder le plus net."
+                        " Pose une piece contrastee au centre d'abord")
+    p.add_argument("--pas", type=int, default=12,
+                   help="nombre de points du balayage (defaut 12)")
     p.add_argument("--port", type=int, default=PORT)
     sys.exit(principal(p.parse_args()))
