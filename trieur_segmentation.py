@@ -83,18 +83,27 @@ def preparer_fond(img_fond):
     return cv2.GaussianBlur(lab_reduit(img_fond), (5, 5), 0)
 
 
-def masque(img, fond):
-    """Masque binaire des pieces, a demi-definition."""
+def ecarts(img, fond):
+    """(ecart de luminance, ecart de couleur) par rapport au fond.
+
+    Sorti de `masque` pour pouvoir MESURER ces ecarts sur un plateau vide :
+    c'est ainsi qu'on pose les seuils sur le bruit reel plutot que sur une
+    valeur devinee.
+    """
     lab = cv2.GaussianBlur(lab_reduit(img), (5, 5), 0)
     # compensation d'exposition et de balance des blancs automatiques : chaque
-    # canal ramene a la mediane du fond (le blanc domine l'image)
-    ecarts = []
+    # canal ramene a la mediane du fond
+    e = []
     for i in range(3):
         c = lab[..., i].astype(np.int16)
         cf = fond[..., i].astype(np.int16)
-        ecarts.append(np.abs(c + (int(np.median(cf)) - int(np.median(c))) - cf))
-    dL = ecarts[0]
-    dab = ecarts[1] + ecarts[2]
+        e.append(np.abs(c + (int(np.median(cf)) - int(np.median(c))) - cf))
+    return e[0], e[1] + e[2]
+
+
+def masque(img, fond):
+    """Masque binaire des pieces, a demi-definition."""
+    dL, dab = ecarts(img, fond)
     m = ((dL > SEUIL_L) | (dab > SEUIL_AB)).astype(np.uint8) * 255
     noyau = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, noyau)              # poussieres

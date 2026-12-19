@@ -10,7 +10,10 @@ REGLAGE, une fois, et a refaire si la camera ou l'eclairage bougent :
      la plage est balayee et la plus nette gardee. C'est un balayage et non
      un autofocus, qui ne repond pas sur ce module.
   2. Retire TOUT du plateau, puis clic sur FOND. C'est l'image a laquelle
-     toutes les autres seront comparees.
+     toutes les autres seront comparees, ET le moment ou les seuils de
+     segmentation se posent tout seuls sur le bruit du plateau vide. C'est
+     cette etape, et elle seule, qu'il faut refaire en changeant de salle
+     ou d'eclairage.
   3. Clic sur MASQUE pour verifier ce que la segmentation voit : une piece
      doit sortir en blanc franc, le plateau vide en noir.
 
@@ -209,11 +212,47 @@ class Collecte:
     def dire(self, texte_, couleur=BLANC):
         self.message, self.couleur_message = texte_, couleur
 
-    def prendre_fond(self, img):
+    def prendre_fond(self, img, cap=None):
         self.fond = seg.preparer_fond(img)
         os.makedirs(os.path.join(RACINE, "_fond"), exist_ok=True)
         cv2.imwrite(os.path.join(RACINE, "_fond", horodatage() + ".jpg"), img)
-        self.dire("Fond pris. Choisis une famille, pose ses pieces, CAPTURER.", VERT)
+        info = self.auto_seuils(cap) if cap is not None else ""
+        self.dire("Fond pris.%s Choisis une famille, pose ses pieces,"
+                  " CAPTURER." % info, VERT)
+
+    def auto_seuils(self, cap, n=6, marge=1.5):
+        """Pose les seuils JUSTE AU-DESSUS DU BRUIT du plateau vide.
+
+        Un seuil utile n'est pas une valeur absolue : c'est ce qui depasse
+        ce que le plateau vide fait varier de lui-meme d'une image a
+        l'autre. Cela depend du fond, de l'eclairage et du bruit du
+        capteur - donc d'une salle a l'autre, et c'est precisement ce qu'il
+        faudra refaire le jour de la demonstration.
+
+        On le mesure au lieu de le deviner : quelques images du plateau
+        vide, le 99,9e centile de chaque ecart - soit le bruit sans les
+        rares pixels aberrants - et une marge. Ce qui depasse ensuite n'est
+        plus du bruit, c'est une piece.
+
+        Le reglage manuel reste disponible : ce calcul ne connait que le
+        bruit, pas l'ombre portee, qui le depasse largement.
+        """
+        import numpy as np
+        dls, dabs = [], []
+        for _ in range(n):
+            ok, im = cap.read()
+            if not ok:
+                continue
+            dL, dab = seg.ecarts(im, self.fond)
+            dls.append(float(np.percentile(dL, 99.9)))
+            dabs.append(float(np.percentile(dab, 99.9)))
+        if not dls:
+            return ""
+        seg.SEUIL_L = int(_borne_seuil(max(12, marge * max(dls))))
+        seg.SEUIL_AB = int(max(6, min(80, marge * max(dabs))))
+        self.enregistrer_seuils()
+        return "  Seuils poses sur le bruit : lum %d, coul %d." % (
+            seg.SEUIL_L, seg.SEUIL_AB)
 
     def capturer(self, img, trouvees):
         if self.fond is None:
@@ -493,7 +532,7 @@ def principal(device=-1, definition=DEFINITION, exposition=0,
                 elif a == "passer":
                     col.passer()
                 elif a == "fond":
-                    col.prendre_fond(img)
+                    col.prendre_fond(img, cap)
                     trouvees, masque = [], None
                 elif a == "capturer":
                     col.capturer(img, trouvees)
