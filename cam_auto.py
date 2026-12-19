@@ -191,6 +191,16 @@ def principal(a):
     # pas tous actifs par defaut - focus_automatic_continuous vaut 0.
     if not a.brut:
         v4l2(device, **AUTOMATISMES)
+    if a.zoom:
+        # Recadrage dans le capteur. La question est de savoir s'il recadre
+        # dans les 3280 x 2464 natifs AVANT de reduire a la definition
+        # demandee - auquel cas il rend la resolution spatiale que la
+        # distance fait perdre - ou s'il se contente d'agrandir une image
+        # deja reduite, auquel cas il n'apporte rien. Cela se voit : a
+        # taille d'affichage egale, un vrai recadrage montre des details
+        # que l'agrandissement ne fait que grossir.
+        v4l2(device, zoom_absolute=a.zoom)
+        print("zoom_absolute = %d" % a.zoom)
 
     obtenue = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
                int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
@@ -235,6 +245,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--device", type=int, default=-1)
     p.add_argument("--definition", default="2048x1536")
+    p.add_argument("--zoom", type=int, default=0,
+                   help="zoom_absolute, 100 a 500. 100 = pas de recadrage")
     p.add_argument("--brut", action="store_true",
                    help="n'ecrire aucun controle, meme pas les automatismes")
     p.add_argument("--port", type=int, default=8081)
