@@ -40,13 +40,51 @@ SORTIE = os.path.expanduser("~/planches")
 # fait que ce script deplace au lieu d'effacer.
 SEUIL_ECART = 12.0
 
+# Chromaticite centre/bord sous laquelle la vignette est jugee sans piece.
+# Mesures synthetiques : fantomes de 0,5 a 1,5, pieces de 109 a 154. Un
+# seuil de 20 tombe au milieu d'un rapport de soixante-dix.
+SEUIL_COULEUR = 20.0
+
 
 def mesurer(chemin):
+    """(uniformite, ecart de couleur centre/bord) de la vignette.
+
+    DEUX CRITERES, parce qu'il y a deux sortes de fantomes et qu'aucun seul
+    ne les attrape toutes.
+
+    L'UNIFORMITE attrape le plateau nu : rien ne s'y passe, l'ecart-type
+    vaut celui du tissu. Elle echoue sur une vignette d'OMBRE, qui contient
+    du fond clair ET de l'ombre sombre - donc un ecart-type eleve, 25 au
+    minimum sur les STAR-TEC quand le seuil est a 12.
+
+    LA CHROMATICITE NORMALISEE attrape les deux. Une ombre est une
+    ATTENUATION MULTIPLICATIVE : elle divise les trois canaux par le meme
+    facteur, donc les rapports r = R/(R+G+B) et g = G/(R+G+B) restent ceux
+    du plateau. Une piece, elle, a sa couleur propre - meme grise, elle
+    differe du vert du tissu.
+
+    La normalisation est indispensable et c'est ce que j'avais rate : en
+    Lab, assombrir reduit AUSSI a et b, si bien qu'une ombre y paraissait
+    aussi differente du fond qu'une piece. Mesure sur scene synthetique,
+    valeurs x1000 : plateau nu 0,5, ombre 1,5, ombre tres dense 0,6, contre
+    109 pour une piece claire, 124 pour une grise et 154 pour une sombre.
+    Un rapport de soixante-dix entre le pire fantome et la piece la plus
+    discrete.
+    """
     img = cv2.imread(chemin)
     if img is None:
         return None
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    return float(g.std())
+    h, w = g.shape
+    f = img.astype(np.float32) + 1.0
+    ch = f[..., :2] / f.sum(axis=2, keepdims=True)      # r, g normalises
+    centre = ch[h // 3:2 * h // 3, w // 3:2 * w // 3].reshape(-1, 2)
+    bord = np.concatenate([ch[:h // 8].reshape(-1, 2),
+                           ch[-h // 8:].reshape(-1, 2),
+                           ch[:, :w // 8].reshape(-1, 2),
+                           ch[:, -w // 8:].reshape(-1, 2)])
+    d = np.abs(np.median(centre, axis=0) - np.median(bord, axis=0))
+    return float(g.std()), 1000.0 * float(d.sum())
 
 
 def principal(a):
@@ -54,22 +92,31 @@ def principal(a):
     if not os.path.isdir(d):
         raise SystemExit("pas de dossier %s" % d)
     noms = sorted(f for f in os.listdir(d) if f.endswith(".png"))
-    mesures = [(n, mesurer(os.path.join(d, n))) for n in noms]
-    mesures = [(n, v) for n, v in mesures if v is not None]
+    brut = [(n, mesurer(os.path.join(d, n))) for n in noms]
+    mesures = [(n, m) for n, m in brut if m is not None]
     # Triees par ecart-type CROISSANT : les fantômes certains en premier,
     # les cas douteux en dernier. La coupure se voit alors d'un coup d'oeil
     # sur la planche, au lieu de se deviner.
-    suspectes = sorted(((n, v) for n, v in mesures if v < a.seuil),
+    # La chromaticite seule decide : elle attrape le plateau nu comme
+    # l'ombre, la ou l'uniformite echouait sur la seconde. Celle-ci reste
+    # affichee, pour information.
+    suspectes = sorted(((n, c) for n, (_, c) in mesures
+                        if c < a.seuil_couleur),
                        key=lambda t: t[1])
+    valeurs = dict((n, m) for n, m in mesures)
 
-    print("%s : %d vignettes, %d suspectes (ecart-type < %.1f)"
-          % (a.famille, len(mesures), len(suspectes), a.seuil))
+    print("%s : %d vignettes, %d suspectes (chromaticite < %.0f)"
+          % (a.famille, len(mesures), len(suspectes), a.seuil_couleur))
     if mesures:
-        vals = sorted(v for _, v in mesures)
-        print("  ecart-type : min %.1f, median %.1f, max %.1f"
-              % (vals[0], vals[len(vals) // 2], vals[-1]))
-    for n, v in suspectes[:40]:
-        print("    %-28s %.1f" % (n, v))
+        us = sorted(u for _, (u, _) in mesures)
+        cs = sorted(c for _, (_, c) in mesures)
+        print("  uniformite : min %5.1f  median %5.1f  max %5.1f"
+              % (us[0], us[len(us) // 2], us[-1]))
+        print("  chromaticite: min %5.1f  median %5.1f  max %5.1f"
+              % (cs[0], cs[len(cs) // 2], cs[-1]))
+    for n, _ in suspectes[:40]:
+        u, c = valeurs[n]
+        print("    %-28s chromaticite %5.1f  (uniformite %5.1f)" % (n, c, u))
     if len(suspectes) > 40:
         print("    ... et %d autres" % (len(suspectes) - 40))
 
@@ -77,16 +124,17 @@ def principal(a):
         cote, cols = 96, 12
         rangs = -(-len(suspectes) // cols)
         out = np.full((rangs * cote, cols * cote, 3), 30, np.uint8)
-        for i, (n, v) in enumerate(suspectes):
+        for i, (n, _) in enumerate(suspectes):
+            u, c = valeurs[n]
             img = cv2.resize(cv2.imread(os.path.join(d, n)), (cote, cote))
             r, k = divmod(i, cols)
             x, y = k * cote, r * cote
             out[y:y + cote, x:x + cote] = img
             # l'ecart-type sur chaque vignette : c'est lui qui dit ou poser
             # la coupure, et le lire sur l'image evite tout comptage
-            cv2.rectangle(out, (x, y + cote - 16), (x + 34, y + cote),
+            cv2.rectangle(out, (x, y + cote - 16), (x + 52, y + cote),
                           (0, 0, 0), -1)
-            cv2.putText(out, "%.1f" % v, (x + 2, y + cote - 4),
+            cv2.putText(out, "%.0f" % c, (x + 2, y + cote - 4),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.38, (255, 255, 255), 1)
         os.makedirs(SORTIE, exist_ok=True)
         chemin = os.path.join(SORTIE, "%s_suspectes.jpg" % a.famille)
@@ -112,6 +160,9 @@ if __name__ == "__main__":
     p.add_argument("--seuil", type=float, default=SEUIL_ECART,
                    help="ecart-type sous lequel la vignette est jugee vide"
                         " (defaut %.0f)" % SEUIL_ECART)
+    p.add_argument("--seuil-couleur", type=float, default=SEUIL_COULEUR,
+                   help="chromaticite centre/bord sous laquelle la vignette"
+                        " est jugee sans piece (defaut %.0f)" % SEUIL_COULEUR)
     p.add_argument("--planche", action="store_true",
                    help="assembler une planche des suspectes, pour verifier")
     p.add_argument("--supprimer", action="store_true",
