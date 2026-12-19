@@ -21,7 +21,7 @@ FAMILLES = (
     Famille("self_blindee",     "WE-PD",      "WE-PD",         "7447709100"),
     Famille("self_ouverte",     "WE-TI",      "WE-TI",         "7447480471"),
     Famille("quartz",           "WE-XTAL",    "WE-XTAL",       "830003179B"),
-    Famille("afficheur_7seg",   "WE-S7DS",    "WL-S7DS",       "157143S12800"),
+    Famille("afficheur_7seg",   "WL-S7DS",    "WL-S7DS",       "157143S12800"),
     Famille("led_5mm",          "LED 5MM",    "WL-TMRC",       "151051VS04000"),
     Famille("step_down",        "FDSM",       "MagI3C-FDSM",   "173010535"),
     Famille("bornier",          "BORNIER",    "WR-TBL",        "691137710002"),
