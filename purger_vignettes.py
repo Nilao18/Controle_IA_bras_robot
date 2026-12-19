@@ -56,7 +56,11 @@ def principal(a):
     noms = sorted(f for f in os.listdir(d) if f.endswith(".png"))
     mesures = [(n, mesurer(os.path.join(d, n))) for n in noms]
     mesures = [(n, v) for n, v in mesures if v is not None]
-    suspectes = [(n, v) for n, v in mesures if v < a.seuil]
+    # Triees par ecart-type CROISSANT : les fantômes certains en premier,
+    # les cas douteux en dernier. La coupure se voit alors d'un coup d'oeil
+    # sur la planche, au lieu de se deviner.
+    suspectes = sorted(((n, v) for n, v in mesures if v < a.seuil),
+                       key=lambda t: t[1])
 
     print("%s : %d vignettes, %d suspectes (ecart-type < %.1f)"
           % (a.famille, len(mesures), len(suspectes), a.seuil))
@@ -73,10 +77,17 @@ def principal(a):
         cote, cols = 96, 12
         rangs = -(-len(suspectes) // cols)
         out = np.full((rangs * cote, cols * cote, 3), 30, np.uint8)
-        for i, (n, _) in enumerate(suspectes):
+        for i, (n, v) in enumerate(suspectes):
             img = cv2.resize(cv2.imread(os.path.join(d, n)), (cote, cote))
             r, k = divmod(i, cols)
-            out[r * cote:(r + 1) * cote, k * cote:(k + 1) * cote] = img
+            x, y = k * cote, r * cote
+            out[y:y + cote, x:x + cote] = img
+            # l'ecart-type sur chaque vignette : c'est lui qui dit ou poser
+            # la coupure, et le lire sur l'image evite tout comptage
+            cv2.rectangle(out, (x, y + cote - 16), (x + 34, y + cote),
+                          (0, 0, 0), -1)
+            cv2.putText(out, "%.1f" % v, (x + 2, y + cote - 4),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.38, (255, 255, 255), 1)
         os.makedirs(SORTIE, exist_ok=True)
         chemin = os.path.join(SORTIE, "%s_suspectes.jpg" % a.famille)
         cv2.imwrite(chemin, out, [cv2.IMWRITE_JPEG_QUALITY, 92])
