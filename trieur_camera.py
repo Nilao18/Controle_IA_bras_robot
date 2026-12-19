@@ -179,7 +179,8 @@ def hautes_lumieres(img):
     return float(np.percentile(g, 99)), 100.0 * float((g >= 250).mean())
 
 
-def regler_exposition(cap, device, cible=235.0, essais=9, bavard=True):
+def regler_exposition(cap, device, cible=235.0, essais=9, bavard=True,
+                      pose_max=0):
     """Regle pose et gain pour que le blanc du plateau NE SOIT PAS ECRETE,
     puis fige les deux.
 
@@ -205,6 +206,8 @@ def regler_exposition(cap, device, cible=235.0, essais=9, bavard=True):
     soixante-quatre crans de gain.
     """
     lo, hi = bornes_controle(device, "exposure_time_absolute") or (100, 10000)
+    if pose_max:
+        hi = max(lo, min(hi, int(pose_max)))
     g_lo, g_hi = bornes_controle(device, "gain") or (0, 0)
 
     # 1. partir propre : ni gain, ni correction de luminosite heritee
@@ -242,6 +245,14 @@ def regler_exposition(cap, device, cible=235.0, essais=9, bavard=True):
         facteur = min(max(cible / max(p99, 1.0), 0.25), 4.0)
         suivant = int(min(max(round(e * facteur), lo), hi))
         if suivant == e:
+            # Pose en butee HAUTE et toujours trop sombre : le gain prend le
+            # relais plutot que de laisser l'image sous-exposee. Il ajoute du
+            # bruit, mais une pose maximale coute bien pire - la cadence
+            # s'effondre et la moindre vibration du support floute tout.
+            if p99 < cible - 10 and e >= hi and g < g_hi:
+                g = min(g_hi, g + max(2, (g_hi - g_lo) // 8))
+                v4l2(device, gain=int(g))
+                continue
             break
         e = suivant
         v4l2(device, exposure_time_absolute=int(e))
@@ -255,4 +266,11 @@ def regler_exposition(cap, device, cible=235.0, essais=9, bavard=True):
             print("  La camera est a bout : c'est l'eclairage du plateau qui")
             print("  est trop fort. Eloigne la lampe, oriente-la vers le")
             print("  plafond, ou intercale une feuille de papier calque.")
+        elif p99 < cible - 15 and e >= hi:
+            print("  IMAGE SOUS-EXPOSEE, POSE EN BUTEE HAUTE.")
+            print("  Il manque de la lumiere sur le plateau. Une pose")
+            print("  maximale n'est pas qu'un detail : la cadence s'effondre")
+            print("  et la moindre vibration du support floute l'image -")
+            print("  c'est la premiere cause a ecarter avant de soupconner")
+            print("  l'optique. Remonte l'eclairage, en diffus.")
     return int(e), p99, brules

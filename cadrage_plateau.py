@@ -179,7 +179,7 @@ class Page(BaseHTTPRequestHandler):
         self.wfile.write(corps)
 
 
-def balayer_focus(cap, device, pas=12):
+def balayer_focus(cap, device, pas=12, mini=None):
     """Parcourt focus_absolute et mesure la nettete, en RELISANT ce qu'on ecrit.
 
     Deux precautions, chacune payee une fois :
@@ -192,8 +192,13 @@ def balayer_focus(cap, device, pas=12):
       sur toute l'image serait celle du papier. On ne regarde donc que le
       carre central, la ou la consigne demande de poser la piece.
     """
-    bornes = bornes_controle(device, "focus_absolute") or (200, 860)
-    lo, hi = bornes
+    lo, hi = bornes_controle(device, "focus_absolute") or (200, 860)
+    if mini is not None:
+        # La plage annoncee par le pilote n'est pas toujours celle que le
+        # moteur accepte. Si la nettete monte encore a la borne, l'optimum
+        # est peut-etre dessous : on essaie, et la relecture dira si la
+        # valeur a ete prise ou ramenee a la borne.
+        lo = int(mini)
     print("\n  balayage de la mise au point, %d a %d" % (lo, hi))
     print("  Pose une piece BIEN CONTRASTEE au centre et ne bouge plus.\n")
     print("  %8s %8s %10s" % ("demande", "obtenu", "nettete"))
@@ -248,11 +253,11 @@ def principal(a):
         v4l2(device, exposure_time_absolute=a.exposition)
         print("exposition imposee a %d" % a.exposition)
     else:
-        regler_exposition(cap, device, cible=a.blanc)
+        regler_exposition(cap, device, cible=a.blanc, pose_max=a.pose_max)
 
     focus = lire_controle(device, "focus_absolute")
     if a.balayage:
-        focus = balayer_focus(cap, device, a.pas) or focus
+        focus = balayer_focus(cap, device, a.pas, a.focus_min) or focus
     elif a.point:
         print("mise au point : pose une piece au centre, ne bouge plus...")
         focus = faire_le_point(cap, device)
@@ -318,5 +323,11 @@ if __name__ == "__main__":
                         " Pose une piece contrastee au centre d'abord")
     p.add_argument("--pas", type=int, default=12,
                    help="nombre de points du balayage (defaut 12)")
+    p.add_argument("--focus-min", type=int, default=None,
+                   help="borne basse du balayage, sous celle annoncee par le"
+                        " pilote (essayer 0 ou 50)")
+    p.add_argument("--pose-max", type=int, default=0,
+                   help="plafonner exposure_time_absolute ; le gain prend"
+                        " alors le relais")
     p.add_argument("--port", type=int, default=PORT)
     sys.exit(principal(p.parse_args()))
