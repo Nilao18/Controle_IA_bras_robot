@@ -128,11 +128,40 @@ class Collecte:
         # traite : sans cela, reprendre le lendemain recommencerait la
         # sequence a la premiere pose.
         self.guidees = self.charger_avancement()
-        self.message = ("1. Pose UNE piece au centre du plateau, puis POINT."
-                        "  2. Retire tout, puis FOND.")
+        self.seuils_repris = self.charger_seuils()
+        self.message = ("Plateau VIDE sous la camera, puis FOND."
+                        + ("  Seuils repris : lum %d, coul %d."
+                           % (seg.SEUIL_L, seg.SEUIL_AB)
+                           if self.seuils_repris else ""))
         self.couleur_message = JAUNE
         self.focus = None
         self.fin = False
+
+    def charger_seuils(self):
+        """Seuils de segmentation retenus de la derniere session.
+
+        Ils dependent de l'eclairage et se reglent a la main, masque sous
+        les yeux : les reperdre a chaque lancement obligerait a recommencer
+        ce reglage, et surtout la collecte et le service doivent travailler
+        avec les MEMES - un modele entraine sur des decoupes faites a un
+        seuil et exploite a un autre verrait des vignettes differentes.
+        """
+        try:
+            with open(os.path.join(RACINE, "_seuils.json")) as f:
+                d = json.load(f)
+            seg.SEUIL_L = int(d.get("lum", seg.SEUIL_L))
+            seg.SEUIL_AB = int(d.get("coul", seg.SEUIL_AB))
+            return True
+        except (OSError, ValueError, TypeError):
+            return False
+
+    def enregistrer_seuils(self):
+        try:
+            os.makedirs(RACINE, exist_ok=True)
+            with open(os.path.join(RACINE, "_seuils.json"), "w") as f:
+                json.dump({"lum": seg.SEUIL_L, "coul": seg.SEUIL_AB}, f, indent=1)
+        except OSError:
+            pass
 
     def charger_avancement(self):
         try:
@@ -481,6 +510,7 @@ def principal(device=-1, definition=DEFINITION, exposition=0,
                     seg.SEUIL_AB = int(max(4, min(80, seg.SEUIL_AB
                                                   + (3 if a == "coul_plus" else -3))))
                     col.voir_masque = True
+                    col.enregistrer_seuils()
                     col.dire("Seuil de couleur : %d. C'est lui qui retient"
                              " une ombre TEINTEE." % seg.SEUIL_AB, JAUNE)
                 elif a in ("lum_moins", "lum_plus", "seuil_moins", "seuil_plus"):
@@ -493,6 +523,7 @@ def principal(device=-1, definition=DEFINITION, exposition=0,
                     seg.SEUIL_L = int(_borne_seuil(
                         seg.SEUIL_L + (5 if hausse else -5)))
                     col.voir_masque = True
+                    col.enregistrer_seuils()
                     col.dire("Seuil de luminance : %d. Vise le plus BAS qui"
                              " exclut encore l'ombre." % seg.SEUIL_L, JAUNE)
                 elif a == "fermer":
