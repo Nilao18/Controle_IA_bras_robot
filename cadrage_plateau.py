@@ -219,7 +219,10 @@ def balayer_focus(cap, device, pas=12, mini=None):
                      w // 2 - w // 8:w // 2 + w // 8]
         g = cv2.cvtColor(centre, cv2.COLOR_BGR2GRAY)
         n = float(cv2.Laplacian(g, cv2.CV_64F).var())
-        resultats.append((f, n))
+        # On retient la valeur RELUE, pas la demandee : annoncer "plus net a
+        # focus = 0" alors que le pilote l'a ramenee a 200 serait un
+        # mensonge, et la consigne reecrite plus bas serait fausse.
+        resultats.append((relu if relu is not None else f, n))
         print("  %8d %8s %10.1f  %s"
               % (f, "ok" if relu == f else str(relu), n,
                  "#" * min(50, int(n / 2))))
@@ -232,6 +235,11 @@ def balayer_focus(cap, device, pas=12, mini=None):
     pire = min(r[1] for r in resultats)
     print("\n  plus net a focus_absolute = %d (nettete %.1f, la plus floue"
           " %.1f)" % (meilleur[0], meilleur[1], pire))
+    if meilleur[0] <= lo + 1 and ecarts:
+        print("  L'OPTIMUM EST SUR LA BUTEE, et le pilote refuse d'aller")
+        print("  plus bas : l'objectif ne peut pas faire le point plus")
+        print("  loin. Si l'image reste molle, c'est la hauteur qu'il faut")
+        print("  changer, pas la mise au point.")
     if meilleur[1] < 3 * max(pire, 0.1):
         print("  COURBE TROP PLATE : la mise au point ne change presque rien.")
         print("  Soit l'objectif ne bouge pas, soit le flou vient d'ailleurs")

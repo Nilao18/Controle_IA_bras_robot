@@ -179,7 +179,7 @@ def hautes_lumieres(img):
     return float(np.percentile(g, 99)), 100.0 * float((g >= 250).mean())
 
 
-def regler_exposition(cap, device, cible=235.0, essais=9, bavard=True,
+def regler_exposition(cap, device, cible=235.0, essais=14, bavard=True,
                       pose_max=0):
     """Regle pose et gain pour que le blanc du plateau NE SOIT PAS ECRETE,
     puis fige les deux.
@@ -242,8 +242,21 @@ def regler_exposition(cap, device, cible=235.0, essais=9, bavard=True,
             g = max(g_lo, g - max(2, (g_hi - g_lo) // 8))
             v4l2(device, gain=int(g))
             continue
-        facteur = min(max(cible / max(p99, 1.0), 0.25), 4.0)
-        suivant = int(min(max(round(e * facteur), lo), hi))
+        if brules > 1.0:
+            # L'IMAGE SATURE, ET UNE IMAGE SATUREE NE DIT PAS DE COMBIEN.
+            # Le 99e centile est bloque a 255 quelle que soit la
+            # surexposition : le rapport des centiles vaut alors 235/255,
+            # soit 8 % de descente par essai, et neuf essais ne font qu'un
+            # facteur deux. C'est ce qui laissait l'image a 52 % de pixels
+            # brules avec la lampe allumee, en s'arretant a une pose de 2301
+            # alors que la butee basse est a 100. Tant qu'on sature, on
+            # divise donc franchement, d'autant plus que la saturation est
+            # etendue - c'est une recherche a tatons, pas une correction
+            # proportionnelle.
+            suivant = int(max(lo, round(e * (0.4 if brules > 15 else 0.7))))
+        else:
+            facteur = min(max(cible / max(p99, 1.0), 0.25), 4.0)
+            suivant = int(min(max(round(e * facteur), lo), hi))
         if suivant == e:
             # Pose en butee HAUTE et toujours trop sombre : le gain prend le
             # relais plutot que de laisser l'image sous-exposee. Il ajoute du
