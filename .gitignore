@@ -15,6 +15,7 @@
 !marteau.py
 !mesurer_champ.py
 !cadrage_plateau.py
+!cam_auto.py
 !sonder_affichage.py
 !sonder_carte.py
 !capture_definitions.py
