@@ -266,18 +266,39 @@ class Fenetre:
                     "Le retour camera et les donnees s'affichent toujours "
                     "sur l'ecran HDMI.")
         self.v_servos = tk.BooleanVar(value=True)
-        self.v_hdmi = tk.BooleanVar(value=True)
-        self.v_simu = tk.BooleanVar(value=False)
         self.v_serveur = tk.BooleanVar(value=False)
+        # L'ecran HDMI montre une chose ou l'autre, jamais les deux : la
+        # page web porte deja le retour camera et les donnees, en plus du
+        # simulateur. Les afficher tous les deux revient a composer le
+        # meme retour deux fois -- une fois par OpenCV, une fois par le
+        # navigateur -- ce que cette carte ne peut pas suivre. C'est le
+        # choix que fait genio_lanceur.py depuis le debut.
+        self.v_ecran = tk.StringVar(value="natif")
         self._case(p, "Piloter les servos", self.v_servos,
                    "Decoche pour voir la detection sans faire bouger le bras.")
-        self._case(p, "Afficher sur l'ecran HDMI", self.v_hdmi,
-                   "Retour camera et donnees, en plein ecran.")
-        self._case(p, "Simulateur 3D sur l'ecran HDMI", self.v_simu,
-                   "Dalle partagee : camera en haut, simulateur en bas. "
-                   "DECONSEILLE sur cette carte — le navigateur reclame "
-                   "environ 490 Mio sur les 390 disponibles, mesure le "
-                   "20/12 ; prefere le simulateur depuis le PC.")
+
+        tk.Label(p, text="Sur l'ecran HDMI :", bg=FOND, fg="#9ad",
+                 font=("DejaVu Sans", 12)).pack(anchor="w", padx=18,
+                                                pady=(10, 2))
+        for valeur, titre, detail in (
+                ("natif", "Retour camera et donnees",
+                 "Composition native, la plus legere. Pas de simulateur."),
+                ("page", "Page web complete, simulateur 3D compris",
+                 "Le navigateur affiche tout ; la composition native est "
+                 "alors coupee, sans quoi le meme retour serait fabrique "
+                 "deux fois."),
+                ("rien", "Rien",
+                 "L'ecran reste au bureau ; tout se regarde depuis le PC.")):
+            tk.Radiobutton(p, text=titre, variable=self.v_ecran, value=valeur,
+                           bg=FOND, fg=TEXTE, selectcolor="#333",
+                           activebackground=FOND, activeforeground=TEXTE,
+                           font=("DejaVu Sans", 13), anchor="w",
+                           highlightthickness=0, bd=0).pack(anchor="w",
+                                                            padx=18, pady=2)
+            tk.Label(p, text=detail, bg=FOND, fg="#8a8a8a",
+                     font=("DejaVu Sans", 10), justify="left",
+                     wraplength=520).pack(anchor="w", padx=48, pady=(0, 4))
+
         self._case(p, "Page web accessible depuis le PC", self.v_serveur,
                    "http://<carte>:%d — molettes de reglage comprises."
                    % PORT_BRAS)
@@ -311,22 +332,22 @@ class Fenetre:
 
     # ------------------------------------------------------------ actions
     def lancer_bras(self):
-        if not self.v_hdmi.get() and not self.v_serveur.get():
+        mode = self.v_ecran.get()
+        if mode == "rien" and not self.v_serveur.get():
             self.dire("Coche au moins un affichage : ecran HDMI ou page web.")
             return
+
         cmd = [PYTHON, os.path.join(RACINE, "bras_main.py")]
         if self.v_servos.get():
             cmd.append("--servos")
-        if self.v_serveur.get() or self.v_simu.get():
+        if self.v_serveur.get() or mode == "page":
             cmd.append("--serveur")
-        if not self.v_hdmi.get():
+        # La composition native est coupee des que la page est affichee :
+        # elle porte deja le retour camera et les donnees, et les fabriquer
+        # une seconde fois en OpenCV est exactement ce qui ecroulait la
+        # cadence a 4 images par seconde.
+        if mode != "natif":
             cmd.append("--sans-ecran")
-
-        if self.v_simu.get() and self.v_hdmi.get():
-            # Deux fenetres plein ecran ne tiennent pas sur une dalle :
-            # camera en haut, simulateur en bas.
-            L, H = self.ecran
-            cmd += ["--geometrie", "%dx%d+%d+%d" % (L, H // 2, 0, 0)]
 
         self.lanceur.liberer(["bras_main.py", "trieur_direct.py",
                               "chromium-demo"])
@@ -334,12 +355,11 @@ class Fenetre:
         self.dire("Demarrage du bras...")
         self.lanceur.demarrer(cmd, JOURNAL_BRAS)
 
-        if self.v_simu.get():
+        if mode == "page":
+            self.dire("Attente du serveur, puis affichage du simulateur...")
             if self.lanceur.attendre_serveur(PORT_BRAS):
-                L, H = self.ecran
                 self.lanceur.demarrer(
-                    commande_chromium("http://127.0.0.1:%d/" % PORT_BRAS,
-                                      (0, H // 2, L, H // 2)),
+                    commande_chromium("http://127.0.0.1:%d/" % PORT_BRAS),
                     os.path.expanduser("~/bras_simulateur.log"))
             else:
                 self.dire("Le serveur du bras n'a pas repondu : "
