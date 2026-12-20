@@ -75,16 +75,36 @@ _demande_fond = [False]
 
 
 def libelle(dossier):
-    """Reference Wurth plutot que nom de dossier, pour l'affichage."""
+    """Serie Wurth plutot que nom de dossier, pour l'affichage.
+
+    Les noms de dossier ne sont que des etiquettes de rangement, choisies
+    avant que les references ne soient arretees. Le modele a appris des
+    images et ignore tout de ces noms : changer l'affichage ne demande
+    aucun reentrainement, et le fichier de taille comme la configuration
+    continuent de parler en noms de dossier.
+
+    On montre `serie` (WCAP-CSGP, WR-TBL, WS-TATV...) et non `court`, qui
+    n'etait qu'un libelle compact pour la grille de collecte.
+    """
     if fam is not None:
         for f in fam.FAMILLES:
             if f.dossier == dossier:
-                return f.court
+                return f.serie
     return dossier
 
 
+def numero(dossier):
+    """Numero d'article Wurth, pour l'affichage en demonstration."""
+    if fam is not None:
+        for f in fam.FAMILLES:
+            if f.dossier == dossier:
+                return f.reference
+    return ""
+
+
 class Classifieur:
-    def __init__(self, chemin_onnx, chemin_config):
+    def __init__(self, chemin_onnx, chemin_config, montrer_numero=False):
+        self.montrer_numero = montrer_numero
         import onnxruntime as ort
         with open(chemin_config, encoding="utf-8") as f:
             self.config = json.load(f)
@@ -141,7 +161,12 @@ class Classifieur:
                     % (libelle(nom), libelle(self.familles[ordre[1]]),
                        100 * score))
 
-        return libelle(nom), VERT, "%.0f%%" % (100 * score)
+        detail = "%.0f%%" % (100 * score)
+        if self.montrer_numero:
+            ref = numero(nom)
+            if ref:
+                detail = "%s   %s" % (ref, detail)
+        return libelle(nom), VERT, detail
 
 
 def annoter(img, resultats, ms_seg, ms_ia, etat):
@@ -242,6 +267,8 @@ def main():
     p.add_argument("--device", type=int, default=-1)
     p.add_argument("--port", type=int, default=PORT)
     p.add_argument("--focus", type=int, default=FOCUS_SERVICE)
+    p.add_argument("--numero", action="store_true",
+                   help="affiche aussi la reference article complete")
     args = p.parse_args()
 
     for chemin in (args.modele, args.config):
@@ -250,7 +277,7 @@ def main():
             return 1
 
     print("Chargement du reseau...")
-    clf = Classifieur(args.modele, args.config)
+    clf = Classifieur(args.modele, args.config, args.numero)
     seg.regler_echelle(clf.mm_par_px)
     print("  %d familles, entree %dx%d, seuil %.2f sur %s"
           % (len(clf.familles), clf.definition, clf.definition,
