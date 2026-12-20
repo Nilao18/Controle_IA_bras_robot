@@ -85,6 +85,22 @@ class Lanceur:
     def __init__(self):
         self.processus = []
 
+    @staticmethod
+    def liberer(motifs):
+        """Arrete une instance restee en place.
+
+        Sans cela, la camera est encore tenue par le programme precedent et
+        le nouveau s'arrete sur « aucune camera exploitable » -- ce qui ne
+        ressemble en rien a la vraie cause.
+        """
+        for motif in motifs:
+            try:
+                subprocess.run(["pkill", "-f", motif], check=False,
+                               capture_output=True, timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        time.sleep(1.5)
+
     def demarrer(self, commande, journal, env=None):
         tourner_journal(journal)
         f = open(journal, "w", buffering=1)
@@ -255,8 +271,10 @@ class Fenetre:
         self._case(p, "Piloter les servos", self.v_servos,
                    "Decoche pour voir la detection sans faire bouger le bras.")
         self._case(p, "Simulateur 3D sur l'ecran HDMI", self.v_simu,
-                   "La dalle est alors partagee : camera en haut, "
-                   "simulateur en bas.")
+                   "Dalle partagee : camera en haut, simulateur en bas. "
+                   "DECONSEILLE sur cette carte — le navigateur reclame "
+                   "environ 490 Mio sur les 390 disponibles, mesure le "
+                   "20/12 ; prefere le simulateur depuis le PC.")
         self._case(p, "Page web accessible depuis le PC", self.v_serveur,
                    "http://<carte>:%d — molettes de reglage comprises."
                    % PORT_BRAS)
@@ -300,6 +318,8 @@ class Fenetre:
             haut = (0, 0, L, H // 2)
             cmd += ["--geometrie", "%dx%d+%d+%d" % (L, H // 2, 0, 0)]
 
+        self.lanceur.liberer(["bras_main.py", "trieur_direct.py",
+                              "chromium-demo"])
         self.racine.withdraw()
         self.dire("Demarrage du bras...")
         self.lanceur.demarrer(cmd, JOURNAL_BRAS)
@@ -326,6 +346,8 @@ class Fenetre:
         # figeait -- segmentation de 130 a 307 ms, mesure sur la carte.
         if self.v_t_hdmi.get():
             cmd.append("--hdmi")
+        self.lanceur.liberer(["trieur_direct.py", "bras_main.py",
+                              "chromium-demo"])
         self.racine.withdraw()
         self.dire("Demarrage du trieur...")
         self.lanceur.demarrer(cmd, JOURNAL_TRIEUR)
