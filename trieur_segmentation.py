@@ -26,12 +26,15 @@ from collections import namedtuple
 import cv2
 import numpy as np
 
-Piece = namedtuple("Piece", "boite carre aire angle valide motif dims")
-# dims   : (petit cote, grand cote) du rectangle ORIENTE, pixels de l'image
-#          pleine. La boite englobante droite surestime toute piece posee
-#          de travers : un rectangle de 80 x 120 incline de 12 degres y
-#          entre en 103 x 134. Pour juger d'une dimension reelle, c'est
-#          dims qu'il faut lire, jamais boite.
+Piece = namedtuple("Piece", "boite carre aire angle valide motif dims centre")
+# dims   : (largeur, hauteur) du rectangle ORIENTE, pixels de l'image
+#          pleine, dans l'ordre que lui donne minAreaRect -- cet ordre va
+#          de pair avec angle. La boite englobante droite surestime toute
+#          piece posee de travers : un rectangle de 80 x 120 incline de 12
+#          degres y entre en 104 x 134. Pour juger d'une dimension reelle,
+#          c'est dims qu'il faut lire, jamais boite.
+# centre : centre du rectangle oriente, pixels de l'image pleine. Avec
+#          dims et angle, il permet de reconstruire ce rectangle.
 # boite  : (x, y, l, h) englobant, pixels de l'image pleine
 # carre  : (x, y, cote) decoupe carree centree sur la piece, marge comprise
 # aire   : pixels de l'image pleine
@@ -181,8 +184,12 @@ def pieces(img, fond):
             continue
         x, y, l, h = cv2.boundingRect(c)
         x, y, l, h = int(x * k), int(y * k), int(l * k), int(h * k)
-        (_, _), (rl, rh), angle = cv2.minAreaRect(c)
-        dims = tuple(sorted((float(rl) * k, float(rh) * k)))
+        (rcx, rcy), (rl, rh), angle = cv2.minAreaRect(c)
+        # NON trie : l'ordre (largeur, hauteur) va de pair avec l'angle.
+        # Les intervertir reviendrait a tourner le rectangle d'un quart de
+        # tour. Trier au moment de comparer des longueurs, pas ici.
+        dims = (float(rl) * k, float(rh) * k)
+        centre = (float(rcx) * k, float(rcy) * k)
         cote = int(max(l, h) * (1 + 2 * MARGE)) + 8
         cx, cy = x + l // 2, y + h // 2
         carre = (cx - cote // 2, cy - cote // 2, cote)
@@ -195,7 +202,7 @@ def pieces(img, fond):
         else:
             valide, motif = True, ""
         trouvees.append(Piece((x, y, l, h), carre, int(aire), float(angle),
-                              valide, motif, dims))
+                              valide, motif, dims, centre))
     trouvees.sort(key=lambda p: (p.boite[1] // 100, p.boite[0]))
     return trouvees
 

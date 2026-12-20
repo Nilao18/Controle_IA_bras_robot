@@ -92,35 +92,41 @@ def mesure_carte(img, piece, mm_par_px):
     une carte de 80 x 120 posee de travers entre dans une boite droite de
     103 x 134, et serait jugee hors format.
     """
-    x, y, l, h = piece.boite
     dims = getattr(piece, "dims", None)
-    if dims:
-        petit, grand = dims[0] * mm_par_px, dims[1] * mm_par_px
+    centre = getattr(piece, "centre", None)
+    if dims and centre:
+        petit, grand = sorted((dims[0] * mm_par_px, dims[1] * mm_par_px))
     else:                                   # ancienne segmentation
-        petit, grand = sorted((l * mm_par_px, h * mm_par_px))
+        petit, grand = sorted((piece.boite[2] * mm_par_px,
+                               piece.boite[3] * mm_par_px))
     attendu_petit, attendu_grand = CARTE_MM
     taille_ok = (
         abs(petit - attendu_petit) <= attendu_petit * CARTE_TOLERANCE
         and abs(grand - attendu_grand) <= attendu_grand * CARTE_TOLERANCE)
-
-    # Pourtour : un bandeau sur le bord de la boite, large de 7 % du petit
-    # cote. Le cadre rouge s'y trouve entierement, quelle que soit
-    # l'orientation de la carte.
-    H, W = img.shape[:2]
-    x0, y0 = max(0, x), max(0, y)
-    x1, y1 = min(W, x + l), min(H, y + h)
-    if x1 - x0 < 10 or y1 - y0 < 10:
+    if not taille_ok or not (dims and centre):
         return False, petit, grand, 0.0
-    zone = img[y0:y1, x0:x1]
-    e = max(3, int(0.07 * min(zone.shape[0], zone.shape[1])))
-    bord = np.concatenate([
-        zone[:e, :, :].reshape(-1, 3), zone[-e:, :, :].reshape(-1, 3),
-        zone[:, :e, :].reshape(-1, 3), zone[:, -e:, :].reshape(-1, 3)])
-    hsv = cv2.cvtColor(bord.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
-    teinte, sat, val = hsv[:, 0], hsv[:, 1], hsv[:, 2]
+
+    # Le pourtour se mesure le long du rectangle ORIENTE, pas de la boite
+    # droite. Sur une carte posee a 45 degres, le bord de la boite droite
+    # ne contient que les coins verts du plateau : le cadre rouge traverse
+    # son interieur en diagonale. Mesure a 45 degres avec le bord droit :
+    # 4 % de rouge, contre 30 % quand la carte est alignee.
+    H, W = img.shape[:2]
+    angle = float(piece.angle)
+    exterieur = cv2.boxPoints((centre, (dims[0], dims[1]), angle))
+    interieur = cv2.boxPoints((centre, (dims[0] * 0.84, dims[1] * 0.88), angle))
+    anneau = np.zeros((H, W), np.uint8)
+    cv2.fillPoly(anneau, [np.int32(exterieur)], 255)
+    cv2.fillPoly(anneau, [np.int32(interieur)], 0)
+    if cv2.countNonZero(anneau) < 50:
+        return False, petit, grand, 0.0
+
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    teinte, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
     rouge = (((teinte <= 12) | (teinte >= 168)) & (sat >= 90) & (val >= 60))
-    part = float(np.mean(rouge))
-    return (taille_ok and part >= CARTE_ROUGE_MINI), petit, grand, part
+    rouge = (rouge & (anneau > 0))
+    part = float(np.count_nonzero(rouge)) / max(1, cv2.countNonZero(anneau))
+    return part >= CARTE_ROUGE_MINI, petit, grand, part
 
 _derniere = [None]
 _etat = ["demarrage"]
