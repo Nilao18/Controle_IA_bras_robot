@@ -138,8 +138,16 @@ def nettoyer(brut):
         # nom et fausse la comparaison ("WA" + "WE-MCA" = "WAWE-MCA").
         for forme in ["".join(mots)] + mots:
             for m in MOTIF.finditer(forme):
-                if m.group(0) not in candidats:
-                    candidats.append(m.group(0))
+                brut_m = m.group(0)
+                # Le logo WE est rouge lui aussi : le masque le retient, et
+                # ses lettres se collent au nom ("WWE-MPSB" pour WE-MPSB).
+                # On propose donc aussi les versions amputees a gauche, et
+                # c'est la comparaison au catalogue qui tranchera.
+                for debut in range(0, 3):
+                    bout = brut_m[debut:]
+                    if len(bout) >= 5 and bout[0] == "W" and "-" in bout:
+                        if bout not in candidats:
+                            candidats.append(bout)
     return candidats
 
 
@@ -210,19 +218,28 @@ def lire(img, piece, noms=None):
     h0, h1 = int(HAUTEUR * BANDE[0]), int(HAUTEUR * BANDE[1])
     meilleur = (None, "", -1.0)
 
+    blanche = ("-c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+               "abcdefghijklmnopqrstuvwxyz0123456789-")
+
     for demi_tour in (False, True):
         vue = cv2.rotate(droite, cv2.ROTATE_180) if demi_tour else droite
         bande = texte_en_noir(vue[h0:h1, :])
-        try:
-            brut = pytesseract.image_to_string(
-                bande, config="--psm 6 -c "
-                "tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                "abcdefghijklmnopqrstuvwxyz0123456789-")
-        except Exception:
-            return None, "", 0.0
-        for candidat in nettoyer(brut):
-            nom, score = plus_proche(candidat, noms)
-            if score > meilleur[2]:
-                meilleur = (nom, candidat, score)
+        # psm 6 suppose un bloc de texte homogene, psm 11 cherche du texte
+        # epars. Le second ne sert qu'en secours : il coute une passe de
+        # plus, et le premier suffit presque toujours.
+        for psm in ("--psm 6", "--psm 11"):
+            try:
+                brut = pytesseract.image_to_string(
+                    bande, config="%s %s" % (psm, blanche))
+            except Exception:
+                return None, "", 0.0
+            trouve = False
+            for candidat in nettoyer(brut):
+                nom, score = plus_proche(candidat, noms)
+                trouve = True
+                if score > meilleur[2]:
+                    meilleur = (nom, candidat, score)
+            if trouve:
+                break
 
     return meilleur
