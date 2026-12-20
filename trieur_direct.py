@@ -223,8 +223,8 @@ def poser_seuils(flux, fond, n=6, marge=1.5):
     """Seuils poses sur le bruit du plateau vide, comme a la collecte."""
     dls, dabs = [], []
     for _ in range(n):
-        img = flux.read()
-        if img is None:
+        ok, img = flux.read()
+        if not ok:
             time.sleep(0.05)
             continue
         dL, dab = seg.ecarts(img, fond)
@@ -271,8 +271,8 @@ def main():
           % ATTENTE_FOND)
     for reste in range(int(ATTENTE_FOND), 0, -1):
         _etat[0] = "fond dans %d s - plateau vide" % reste
-        img = flux.read()
-        if img is not None:
+        ok, img = flux.read()
+        if ok:
             _derniere[0] = cv2.imencode(
                 ".jpg", annoter(img, [], 0, 0, _etat[0]),
                 [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
@@ -283,9 +283,8 @@ def main():
         while True:
             if fond is None or _demande_fond[0]:
                 _demande_fond[0] = False
-                flux.attendre(4)
-                img = flux.read()
-                if img is None:
+                ok, img = flux.attendre(4)
+                if not ok:
                     time.sleep(0.1)
                     continue
                 fond = seg.preparer_fond(img)
@@ -294,8 +293,8 @@ def main():
                             % (seg.SEUIL_L, seg.SEUIL_AB))
                 print("  " + _etat[0])
 
-            img = flux.read()
-            if img is None:
+            ok, img = flux.read()
+            if not ok:
                 time.sleep(0.05)
                 continue
 
