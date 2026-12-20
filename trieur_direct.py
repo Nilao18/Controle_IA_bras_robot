@@ -215,6 +215,7 @@ _derniere = [None]
 _etat = ["demarrage"]
 _demande_fond = [False]
 _arret = [False]
+_dernier_clic = [""]
 _commandes = []          # reglages demandes depuis la page, a appliquer
 _reglages = {"pose": 0, "gain": 0, "brules": 0.0, "masquees": 0}
 
@@ -404,11 +405,9 @@ def bouton_sous(xi, yi):
     return None
 
 
-def annoter(img, resultats, ms_seg, ms_ia, etat, boutons=False):
+def annoter(img, resultats, ms_seg, ms_ia, etat, reserve_haut=0):
     out = img.copy()
-    if boutons:
-        dessiner_boutons(out)
-    reserve = (_boutons[0][1] + _boutons[0][3] + 30) if _boutons else 28
+    reserve = max(28, reserve_haut)
     for (x, y, l, h), texte, couleur, detail in resultats:
         cv2.rectangle(out, (x, y), (x + l, y + h), couleur, 3)
         base = max(y - 10, reserve)
@@ -434,7 +433,9 @@ def annoter(img, resultats, ms_seg, ms_ia, etat, boutons=False):
     cv2.rectangle(out, (0, H - 64), (out.shape[1], H), (20, 20, 20), -1)
     cv2.putText(out, bandeau, (14, H - 38), cv2.FONT_HERSHEY_SIMPLEX,
                 0.7, BLANC, 2, cv2.LINE_AA)
-    cv2.putText(out, etat, (14, H - 12), cv2.FONT_HERSHEY_SIMPLEX,
+    bas = etat if not _dernier_clic[0] else "%s   |   %s" % (
+        etat, _dernier_clic[0])
+    cv2.putText(out, bas, (14, H - 12), cv2.FONT_HERSHEY_SIMPLEX,
                 0.6, (150, 220, 255), 1, cv2.LINE_AA)
     return out
 
@@ -570,23 +571,38 @@ def seuils_de_la_collecte(racine):
 def souris(evenement, x, y, drapeaux, param):
     """Clic sur un bouton de l'affichage natif.
 
-    En WINDOW_NORMAL, OpenCV rend les coordonnees dans le repere de la
-    fenetre, qui n'est pas celui de l'image : en plein ecran l'image de
-    2048 x 1536 est redessinee a la taille de la dalle. Sans conversion,
-    un clic tomberait systematiquement a cote. getWindowImageRect donne la
-    taille reellement affichee.
+    Dans quel repere arrivent x et y ? Selon la facon dont OpenCV a ete
+    compile, ce sont les coordonnees de la FENETRE, ou bien celles de
+    l'IMAGE deja remises a l'echelle. Les deux conventions existent, et se
+    tromper fait tomber chaque clic a cote sans rien signaler.
+
+    Plutot que de parier, on essaie les deux : le clic brut d'abord, puis
+    le clic converti par le rapport entre la taille affichee et celle de
+    l'image. Un seul des deux peut designer un bouton, les barres etant
+    petites devant l'image. Le dernier clic est garde pour l'afficher dans
+    le bandeau, de quoi comprendre si rien ne repond.
     """
     if evenement != cv2.EVENT_LBUTTONDOWN:
         return
     hauteur, largeur = param
+    essais = [(int(x), int(y))]
     try:
         _, _, la, ha = cv2.getWindowImageRect(TITRE)
+        if la > 0 and ha > 0 and (la != largeur or ha != hauteur):
+            essais.append((int(x * largeur / float(la)),
+                           int(y * hauteur / float(ha))))
     except cv2.error:
-        la, ha = largeur, hauteur
-    if la > 0 and ha > 0:
-        x = int(x * largeur / float(la))
-        y = int(y * hauteur / float(ha))
-    action = bouton_sous(x, y)
+        pass
+
+    action = None
+    for xi, yi in essais:
+        action = bouton_sous(xi, yi)
+        if action:
+            break
+
+    _dernier_clic[0] = "clic %s -> %s" % (
+        " ou ".join("%d,%d" % p for p in essais), action or "(hors bouton)")
+
     if action == "fond":
         _demande_fond[0] = True
     elif action == "quitter":
@@ -742,6 +758,7 @@ def main():
         time.sleep(1.0)
 
     fenetre_ouverte = [False]
+    hauteur_barre = [0]
     fond = None
     try:
         while True:
@@ -859,12 +876,20 @@ def main():
                                       "%.0f x %.0f mm, nom illisible"
                                       % (petit, grand)))
 
+            # La page web a ses propres boutons en HTML : si on dessinait
+            # les boutons natifs dans l'image, ils y apparaitraient en
+            # double, et inertes. L'image servie reste donc nue, et seule
+            # la copie envoyee a la fenetre porte la barre.
             vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0],
-                          boutons=args.hdmi)
+                          reserve_haut=hauteur_barre[0])
             _derniere[0] = cv2.imencode(
                 ".jpg", vue, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
 
             if args.hdmi:
+                vue = vue.copy()
+                dessiner_boutons(vue)
+                hauteur_barre[0] = (_boutons[0][1] + _boutons[0][3] + 30
+                                    if _boutons else 0)
                 if not fenetre_ouverte[0]:
                     cv2.namedWindow(TITRE, cv2.WINDOW_NORMAL)
                     if not args.fenetre:
