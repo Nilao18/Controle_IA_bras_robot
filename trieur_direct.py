@@ -69,6 +69,51 @@ VERT = (60, 220, 60)
 ORANGE = (40, 170, 240)
 ROUGE = (60, 60, 230)
 BLANC = (245, 245, 245)
+BLEU = (255, 190, 60)
+
+# Carte Wurth : format carte a jouer, cadre rouge epais, nom en gros.
+# La segmentation les voit deja tres bien -- elle les rejetait seulement,
+# au motif qu'une forme couvrant plus de 8 % du champ est une main ou des
+# pieces collees. Une carte en couvre 11,8 %.
+CARTE_MM = (63.0, 88.0)
+CARTE_TOLERANCE = 0.22          # +/- sur chaque cote
+CARTE_ROUGE_MINI = 0.12         # part de rouge attendue sur le pourtour
+
+
+def mesure_carte(img, boite, mm_par_px):
+    """(est_une_carte, petit_mm, grand_mm, part_de_rouge_du_pourtour).
+
+    Deux indices, et le second tranche : les dimensions d'une carte a
+    jouer, et un pourtour rouge. La taille seule suffirait presque -- aucun
+    composant du catalogue n'approche 88 mm -- mais deux pieces collees ou
+    une main peuvent l'atteindre. Le cadre rouge, lui, n'appartient qu'aux
+    cartes.
+    """
+    x, y, l, h = boite
+    petit, grand = sorted((l * mm_par_px, h * mm_par_px))
+    attendu_petit, attendu_grand = CARTE_MM
+    taille_ok = (
+        abs(petit - attendu_petit) <= attendu_petit * CARTE_TOLERANCE
+        and abs(grand - attendu_grand) <= attendu_grand * CARTE_TOLERANCE)
+
+    # Pourtour : un bandeau sur le bord de la boite, large de 7 % du petit
+    # cote. Le cadre rouge s'y trouve entierement, quelle que soit
+    # l'orientation de la carte.
+    H, W = img.shape[:2]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(W, x + l), min(H, y + h)
+    if x1 - x0 < 10 or y1 - y0 < 10:
+        return False, petit, grand, 0.0
+    zone = img[y0:y1, x0:x1]
+    e = max(3, int(0.07 * min(zone.shape[0], zone.shape[1])))
+    bord = np.concatenate([
+        zone[:e, :, :].reshape(-1, 3), zone[-e:, :, :].reshape(-1, 3),
+        zone[:, :e, :].reshape(-1, 3), zone[:, -e:, :].reshape(-1, 3)])
+    hsv = cv2.cvtColor(bord.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    teinte, sat, val = hsv[:, 0], hsv[:, 1], hsv[:, 2]
+    rouge = (((teinte <= 12) | (teinte >= 168)) & (sat >= 90) & (val >= 60))
+    part = float(np.mean(rouge))
+    return (taille_ok and part >= CARTE_ROUGE_MINI), petit, grand, part
 
 _derniere = [None]
 _etat = ["demarrage"]
@@ -403,7 +448,18 @@ def main():
     p.add_argument("--seuils-auto", action="store_true",
                    help="recalcule les seuils sur le bruit du plateau vide")
     p.add_argument("--dataset", default=os.path.expanduser("~/dataset_trieur"))
+    p.add_argument("--carte-mm", default=None,
+                   help="dimensions d'une carte, ex. 63x88 (mesurees)")
     args = p.parse_args()
+
+    if args.carte_mm:
+        try:
+            a, b = (float(v) for v in args.carte_mm.lower().split("x"))
+            globals()["CARTE_MM"] = tuple(sorted((a, b)))
+            print("Carte attendue : %.0f x %.0f mm" % CARTE_MM)
+        except ValueError:
+            print("--carte-mm attend deux nombres, par exemple 63x88")
+            return 1
 
     for chemin in (args.modele, args.config):
         if not os.path.isfile(chemin):
@@ -513,7 +569,17 @@ def main():
             _reglages["brules"] = float(100.0 * np.mean(petite.max(axis=2) >= 254))
 
             t0 = time.time()
-            trouvees = [q for q in seg.pieces(img, fond) if q.valide]
+            toutes = seg.pieces(img, fond)
+            trouvees, cartes = [], []
+            for q in toutes:
+                if q.valide:
+                    trouvees.append(q)
+                elif q.motif.startswith("trop grosse"):
+                    # Candidate carte : trop grande pour un composant, ce
+                    # qui est precisement ce qu'on attend d'une carte.
+                    ok, petit, grand, part = mesure_carte(
+                        img, q.boite, clf.mm_par_px)
+                    cartes.append((q, ok, petit, grand, part))
             ms_seg = int(1000 * (time.time() - t0))
 
             t1 = time.time()
@@ -527,6 +593,16 @@ def main():
                 grand_mm = max(l, h) * clf.mm_par_px
                 texte, couleur, detail = clf.juger(proba, grand_mm)
                 resultats.append((q.boite, texte, couleur, detail))
+
+            for q, ok, petit, grand, part in cartes:
+                if ok:
+                    resultats.append((q.boite, "CARTE", BLEU,
+                                      "%.0f x %.0f mm, %.0f%% de rouge"
+                                      % (petit, grand, 100 * part)))
+                else:
+                    resultats.append((q.boite, "trop grand", ROUGE,
+                                      "%.0f x %.0f mm, %.0f%% de rouge"
+                                      % (petit, grand, 100 * part)))
 
             _derniere[0] = cv2.imencode(
                 ".jpg", annoter(img, resultats, ms_seg, ms_ia, _etat[0]),
