@@ -273,7 +273,7 @@ class Fenetre:
         # meme retour deux fois -- une fois par OpenCV, une fois par le
         # navigateur -- ce que cette carte ne peut pas suivre. C'est le
         # choix que fait genio_lanceur.py depuis le debut.
-        self.v_ecran = tk.StringVar(value="natif")
+        self.v_ecran = tk.StringVar(value="natif")   # le seul fluide ici
         self._case(p, "Piloter les servos", self.v_servos,
                    "Decoche pour voir la detection sans faire bouger le bras.")
 
@@ -284,9 +284,11 @@ class Fenetre:
                 ("natif", "Retour camera et donnees",
                  "Composition native, la plus legere. Pas de simulateur."),
                 ("page", "Page web complete, simulateur 3D compris",
-                 "Le navigateur affiche tout ; la composition native est "
-                 "alors coupee, sans quoi le meme retour serait fabrique "
-                 "deux fois."),
+                 "INUTILISABLE sur cette carte : Chromium n'y obtient "
+                 "aucune acceleration GPU (le processus GPU meurt, WebGL "
+                 "retombe en logiciel) et la detection tombe de 47 a "
+                 "168 ms, soit 6 img/s. Mesure le 20/12. Le simulateur se "
+                 "regarde depuis le PC, ou il est fluide."),
                 ("rien", "Rien",
                  "L'ecran reste au bureau ; tout se regarde depuis le PC.")):
             tk.Radiobutton(p, text=titre, variable=self.v_ecran, value=valeur,
@@ -356,7 +358,7 @@ class Fenetre:
         self.lanceur.demarrer(cmd, JOURNAL_BRAS)
 
         if mode == "page":
-            self.dire("Attente du serveur, puis affichage du simulateur...")
+            self.dire("Simulateur sur l'ecran : attendu lent, voir la note.")
             if self.lanceur.attendre_serveur(PORT_BRAS):
                 self.lanceur.demarrer(
                     commande_chromium("http://127.0.0.1:%d/" % PORT_BRAS),
