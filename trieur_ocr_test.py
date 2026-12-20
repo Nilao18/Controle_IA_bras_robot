@@ -49,15 +49,17 @@ def etat_tesseract():
         return False
 
 
-def analyser(img, piece, dossier):
+def analyser(img, piece, dossier, rang=1):
     """Ecrit les etapes et rend ce que chaque orientation a donne."""
     droite = ocr.redresser(img, piece)
     if droite is None:
         print("Redressement impossible : pas de rectangle oriente.")
         return
-    cv2.imwrite(os.path.join(dossier, "1_carte_redressee.png"), droite)
-    print("ecrit 1_carte_redressee.png  (%d x %d)"
-          % (droite.shape[1], droite.shape[0]))
+    prefixe = "c%d_" % rang
+    cv2.imwrite(os.path.join(dossier, prefixe + "1_carte_redressee.png"),
+                droite)
+    print("ecrit %s1_carte_redressee.png  (%d x %d)"
+          % (prefixe, droite.shape[1], droite.shape[0]))
 
     h0 = int(ocr.HAUTEUR * ocr.BANDE[0])
     h1 = int(ocr.HAUTEUR * ocr.BANDE[1])
@@ -67,9 +69,10 @@ def analyser(img, piece, dossier):
         sens = "180" if demi else "000"
         bande_couleur = vue[h0:h1, :]
         bande = ocr.texte_en_noir(bande_couleur)
-        cv2.imwrite(os.path.join(dossier, "2_bande_%s.png" % sens),
+        cv2.imwrite(os.path.join(dossier, prefixe + "2_bande_%s.png" % sens),
                     bande_couleur)
-        cv2.imwrite(os.path.join(dossier, "3_masque_%s.png" % sens), bande)
+        cv2.imwrite(os.path.join(dossier, prefixe + "3_masque_%s.png" % sens),
+                    bande)
         part = 100.0 * float(np.mean(bande < 128))
         print()
         print("--- orientation %s degres ---" % sens)
@@ -167,17 +170,23 @@ def main():
               % (seg.SEUIL_L, seg.SEUIL_AB))
         return 0
 
-    q = max(cartes, key=lambda c: c.aire)
     mm = seg.MM_PAR_PX
-    dims = getattr(q, "dims", None)
-    if dims:
-        print("Carte : %.0f x %.0f mm, angle %.0f degres"
-              % (min(dims) * mm, max(dims) * mm, q.angle))
-    analyser(img, q, SORTIE)
+    cartes.sort(key=lambda c: c.boite[0])          # de gauche a droite
+    for rang, q in enumerate(cartes, 1):
+        dims = getattr(q, "dims", None)
+        print()
+        print("#" * 60)
+        print("CARTE %d sur %d" % (rang, len(cartes)), end="")
+        if dims:
+            print(" : %.0f x %.0f mm, angle %.0f degres, centre x=%d"
+                  % (min(dims) * mm, max(dims) * mm, q.angle, q.boite[0]))
+        else:
+            print()
+        analyser(img, q, SORTIE, rang)
 
     print()
-    print("Images dans %s" % SORTIE)
-    print("Les plus parlantes : 1_carte_redressee.png et 3_masque_*.png")
+    print("Images dans %s, prefixees c1_, c2_ ... de gauche a droite" % SORTIE)
+    print("Les plus parlantes : *_1_carte_redressee.png et *_3_masque_000.png")
     return 0
 
 
