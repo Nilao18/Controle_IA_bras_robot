@@ -46,8 +46,9 @@ import cv2
 import numpy as np
 
 import trieur_segmentation as seg
-from trieur_camera import (FOCUS_SERVICE, Flux, ouvrir, regler_exposition,
-                           trouver_device)
+from trieur_camera import (FOCUS_SERVICE, Flux, bornes_controle,
+                           lire_controle, ouvrir, regler_exposition,
+                           trouver_device, v4l2)
 
 try:
     import trieur_familles as fam
@@ -72,6 +73,53 @@ BLANC = (245, 245, 245)
 _derniere = [None]
 _etat = ["demarrage"]
 _demande_fond = [False]
+_commandes = []          # reglages demandes depuis la page, a appliquer
+_reglages = {"pose": 0, "gain": 0, "brules": 0.0}
+
+
+class Camera:
+    """Pose et gain, reglables en direct depuis la page.
+
+    La pose avance par facteur et non par pas constant : l'oeil, comme le
+    capteur, travaille en diaphragmes. Passer de 200 a 260 se voit, passer
+    de 9000 a 9060 ne se voit pas. Un pas de 1,35 fait donc un demi
+    diaphragme a tous les niveaux.
+
+    Le gain, lui, est lineaire et borne a 64 sur cette camera. Il est le
+    dernier recours : il n'ajoute pas de lumiere, il amplifie ce qui est
+    la, bruit compris.
+    """
+
+    PAS_POSE = 1.35
+    PAS_GAIN = 8
+
+    def __init__(self, device):
+        self.device = device
+        self.bornes_pose = bornes_controle(device, "exposure_time_absolute") \
+            or (1, 10000)
+        self.bornes_gain = bornes_controle(device, "gain") or (0, 64)
+
+    def lire(self):
+        pose = lire_controle(self.device, "exposure_time_absolute")
+        gain = lire_controle(self.device, "gain")
+        return (pose if pose is not None else 0,
+                gain if gain is not None else 0)
+
+    def ajuster(self, quoi, sens):
+        pose, gain = self.lire()
+        if quoi == "pose":
+            cible = pose * self.PAS_POSE if sens > 0 else pose / self.PAS_POSE
+            cible = int(round(max(self.bornes_pose[0],
+                                  min(self.bornes_pose[1], cible))))
+            if cible == pose:               # le facteur n'a pas suffi
+                cible = max(self.bornes_pose[0],
+                            min(self.bornes_pose[1], pose + sens))
+            v4l2(self.device, exposure_time_absolute=cible)
+        else:
+            cible = int(max(self.bornes_gain[0],
+                            min(self.bornes_gain[1], gain + sens * self.PAS_GAIN)))
+            v4l2(self.device, gain=cible)
+        return self.lire()
 
 
 def libelle(dossier):
@@ -185,8 +233,10 @@ def annoter(img, resultats, ms_seg, ms_ia, etat):
             cv2.putText(out, detail, (x, base + 26),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, BLANC, 1, cv2.LINE_AA)
 
-    bandeau = "%d piece(s)   segmentation %d ms   reseau %d ms   seuils %d/%d" % (
-        len(resultats), ms_seg, ms_ia, seg.SEUIL_L, seg.SEUIL_AB)
+    bandeau = ("%d piece(s)   segmentation %d ms   reseau %d ms   "
+               "seuils %d/%d   pose %d   gain %d   brules %.1f%%"
+               % (len(resultats), ms_seg, ms_ia, seg.SEUIL_L, seg.SEUIL_AB,
+                  _reglages["pose"], _reglages["gain"], _reglages["brules"]))
     H = out.shape[0]
     cv2.rectangle(out, (0, H - 64), (out.shape[1], H), (20, 20, 20), -1)
     cv2.putText(out, bandeau, (14, H - 38), cv2.FONT_HERSHEY_SIMPLEX,
@@ -199,17 +249,38 @@ def annoter(img, resultats, ms_seg, ms_ia, etat):
 PAGE = b"""<!DOCTYPE html><html><head><meta charset='utf-8'>
 <title>trieur</title><style>
 body{margin:0;background:#111;color:#ddd;font-family:sans-serif}
-#v{display:block;max-width:100vw;max-height:88vh;margin:auto}
-#b{position:fixed;top:12px;left:12px;padding:12px 20px;font-size:17px;
-border:0;border-radius:6px;background:#2b7;color:#000;cursor:pointer}
-#e{position:fixed;top:12px;right:16px;font-size:15px}
+#v{display:block;max-width:100vw;max-height:84vh;margin:auto}
+#barre{position:fixed;top:0;left:0;right:0;padding:10px 12px;
+background:rgba(17,17,17,.88);display:flex;gap:8px;align-items:center;
+flex-wrap:wrap;z-index:9}
+button{padding:10px 14px;font-size:16px;border:0;border-radius:6px;
+background:#333;color:#eee;cursor:pointer}
+button:hover{background:#444}
+#b{background:#2b7;color:#000;font-weight:bold}
+.t{font-size:14px;color:#9ad;margin:0 4px 0 10px}
+#e{font-size:14px;color:#fc6;margin-left:auto}
 </style></head><body>
-<button id='b' onclick="fetch('/fond').then(()=>{e.textContent='fond demande'})">
-PRENDRE LE FOND (plateau vide)</button>
-<span id='e'></span><img id='v'><script>
+<div id='barre'>
+<button id='b' onclick="go('/fond')">PRENDRE LE FOND (plateau vide)</button>
+<span class='t'>pose</span>
+<button onclick="go('/reglage?quoi=pose&sens=-1')">&minus;</button>
+<button onclick="go('/reglage?quoi=pose&sens=1')">+</button>
+<span class='t'>gain</span>
+<button onclick="go('/reglage?quoi=gain&sens=-1')">&minus;</button>
+<button onclick="go('/reglage?quoi=gain&sens=1')">+</button>
+<span id='e'></span>
+</div>
+<img id='v'><script>
 const v=document.getElementById('v'),e=document.getElementById('e');
+function go(u){fetch(u).then(r=>r.text()).then(t=>{e.textContent=t;});}
 function t(){v.src='/image?'+Date.now();}
 v.onload=t; v.onerror=()=>setTimeout(t,400); t();
+document.addEventListener('keydown',ev=>{
+ if(ev.key==='ArrowUp')go('/reglage?quoi=pose&sens=1');
+ if(ev.key==='ArrowDown')go('/reglage?quoi=pose&sens=-1');
+ if(ev.key==='ArrowRight')go('/reglage?quoi=gain&sens=1');
+ if(ev.key==='ArrowLeft')go('/reglage?quoi=gain&sens=-1');
+ if(ev.key==='f')go('/fond');});
 </script></body></html>"""
 
 
@@ -217,14 +288,30 @@ class Page(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def _texte(self, message):
+        corps = message.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(corps)))
+        self.end_headers()
+        self.wfile.write(corps)
+
     def do_GET(self):
         if self.path.startswith("/fond"):
             _demande_fond[0] = True
-            self.send_response(200)
-            self.send_header("Content-Length", "2")
-            self.end_headers()
-            self.wfile.write(b"ok")
-            return
+            return self._texte("fond demande")
+        if self.path.startswith("/reglage"):
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            quoi = (q.get("quoi") or ["pose"])[0]
+            try:
+                sens = int((q.get("sens") or ["1"])[0])
+            except ValueError:
+                sens = 1
+            # La camera n'est touchee que par la boucle principale : deux
+            # fils qui ecrivent les memes controles V4L2 se marchent dessus.
+            _commandes.append((quoi, 1 if sens > 0 else -1))
+            return self._texte("%s %s" % (quoi, "+" if sens > 0 else "-"))
         if self.path.startswith("/image"):
             img = _derniere[0]
             if img is None:
@@ -287,6 +374,11 @@ def main():
     cap, obtenue = ouvrir(device, *DEFINITION)
     print("Camera /dev/video%d en %dx%d" % (device, obtenue[0], obtenue[1]))
     regler_exposition(cap, device)
+    camera = Camera(device)
+    _reglages["pose"], _reglages["gain"] = camera.lire()
+    print("Pose %d (sur %d-%d), gain %d (sur %d-%d)"
+          % (_reglages["pose"], camera.bornes_pose[0], camera.bornes_pose[1],
+             _reglages["gain"], camera.bornes_gain[0], camera.bornes_gain[1]))
     flux = Flux(cap)
     flux.attendre(8)
 
@@ -320,10 +412,22 @@ def main():
                             % (seg.SEUIL_L, seg.SEUIL_AB))
                 print("  " + _etat[0])
 
+            while _commandes:
+                quoi, sens = _commandes.pop(0)
+                pose, gain = camera.ajuster(quoi, sens)
+                _reglages["pose"], _reglages["gain"] = pose, gain
+                _etat[0] = "pose %d, gain %d" % (pose, gain)
+                flux.attendre(3, delai=1.5)
+
             ok, img = flux.read()
             if not ok:
                 time.sleep(0.05)
                 continue
+
+            # Part de pixels satures : le seul chiffre qui dise si l'image
+            # est brulee. Mesure sur une vignette, l'image pleine coute cher.
+            petite = img[::8, ::8]
+            _reglages["brules"] = float(100.0 * np.mean(petite.max(axis=2) >= 254))
 
             t0 = time.time()
             trouvees = [q for q in seg.pieces(img, fond) if q.valide]
