@@ -128,26 +128,41 @@ def nettoyer(brut):
     texte = texte.replace("\u2014", "-").replace("\u2013", "-")
     texte = re.sub(r"[^A-Za-z0-9\-\n ]", " ", texte)
     candidats = []
+
+    def ajouter(bout):
+        bout = bout.strip(" -")
+        if 3 <= len(bout) <= 40 and bout not in candidats:
+            candidats.append(bout)
+
     for ligne in texte.split("\n"):
         mots = ligne.upper().split()
         if not mots:
             continue
-        # Deux lectures de la meme ligne. Sans les espaces, parce que
-        # Tesseract en insere souvent au milieu d'un nom ("WE - MCI").
-        # Mot par mot, parce que sans espaces un mot voisin se colle au
-        # nom et fausse la comparaison ("WA" + "WE-MCA" = "WAWE-MCA").
-        for forme in ["".join(mots)] + mots:
-            for m in MOTIF.finditer(forme):
-                brut_m = m.group(0)
-                # Le logo WE est rouge lui aussi : le masque le retient, et
-                # ses lettres se collent au nom ("WWE-MPSB" pour WE-MPSB).
-                # On propose donc aussi les versions amputees a gauche, et
-                # c'est la comparaison au catalogue qui tranchera.
-                for debut in range(0, 3):
-                    bout = brut_m[debut:]
-                    if len(bout) >= 5 and bout[0] == "W" and "-" in bout:
-                        if bout not in candidats:
-                            candidats.append(bout)
+
+        # On ne cherche plus un motif : trop de noms y echappent. "MLCC"
+        # n'a ni W initial ni tiret, "WR-COM USB2A" porte un espace au
+        # milieu, "WR-CIRCM12" finit par des chiffres. Un motif assez large
+        # pour les accepter tous laisserait passer n'importe quel bruit.
+        #
+        # On propose donc des decoupages plausibles, et c'est la
+        # comparaison au catalogue qui tranche : elle sait deja rejeter ce
+        # qui ne ressemble a rien.
+        ajouter(" ".join(mots))                   # la ligne entiere
+        ajouter("".join(mots))                    # sans les espaces, que
+                                                  # Tesseract insere a tort
+        for n in (1, 2, 3):                       # groupes de mots voisins
+            for i in range(len(mots) - n + 1):
+                ajouter(" ".join(mots[i:i + n]))
+
+        # Le logo WE est rouge lui aussi : le masque le retient et ses
+        # lettres se collent au nom ("WWE-MPSB" pour WE-MPSB). On propose
+        # les versions amputees a gauche du premier mot.
+        for debut in (1, 2):
+            if len(mots[0]) > debut + 2:
+                ajouter(mots[0][debut:])
+                if len(mots) > 1:
+                    ajouter(" ".join([mots[0][debut:]] + mots[1:]))
+
     return candidats
 
 

@@ -1,6 +1,12 @@
 # Noms imprimes sur les cartes Wurth, un par ligne.
 # Lus par trieur_ocr : la lecture n'est affichee que si elle correspond
 # a l'un d'eux, sinon le texte brut est montre en orange.
+#
+# Ce sont les noms TELS QU'IMPRIMES sur la carte, qui ne sont pas
+# toujours la serie du catalogue : la carte du module d'alimentation
+# porte WE-FDSM la ou la serie s'appelle MagI3C-FDSM, et celle du
+# condensateur ceramique porte simplement MLCC.
+#
 # Completer au fur et a mesure : les ~500 cartes couvrent bien plus de
 # familles que les 29 dont les composants ont ete collectes.
 
@@ -39,3 +45,7 @@ WS-TOTV
 WE-MCI
 WE-MCA
 WE-CMB-NiZn
+WE-FDSM
+MLCC
+WR-COM USB2A
+WR-CIRCM12
