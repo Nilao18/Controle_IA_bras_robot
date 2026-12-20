@@ -34,7 +34,7 @@ FAMILLES = (
     Famille("dip",              "DIP",        "WS-DITV",       "418117270908"),
     Famille("tact",             "TACT",       "WS-TATV",       "430456043736"),
     Famille("lever",            "LEVER",      "WS-MITV",       "463092393403"),
-    Famille("spacer",           "SPACER",     "WA-SMSE",       "9771060360R"),
+    Famille("spacer",           "WA-SSTIE",   "WA-SSTIE",      "971050151"),
     Famille("redcube",          "REDCUBE",    "WP-PLUG",       "7464000"),
     Famille("dissipateur",      "DISSIP.",    "WE-HIC",        "40905110092424"),
     Famille("interface_therm",  "TGFG",       "WE-TGFG",       "407150015050"),
