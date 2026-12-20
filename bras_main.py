@@ -2162,6 +2162,9 @@ class Ecran(threading.Thread):
         e = max(0.25, min(1.0, float(echelle)))
         self.echelle = e
         self.taille = (max(320, int(base[0] * e)), max(240, int(base[1] * e)))
+        # Taille a laquelle l'image est renvoyee a Qt, quand on compose plus
+        # petit. None en pleine taille : rien a agrandir.
+        self.affichage = base if e < 0.999 else None
         self.travail = None
         self.verrou = threading.Lock()
         self.arret = False
@@ -2213,6 +2216,13 @@ class Ecran(threading.Thread):
                 # d'autre. Un chiffre global ne dirait pas lequel attaquer.
                 t1 = time.time()
                 toile = self._composer(img, infos)
+                if self.affichage:
+                    # Qt n'etire pas l'image a la taille de la fenetre : une
+                    # composition reduite resterait minuscule au milieu de
+                    # l'ecran. On l'agrandit donc soi-meme, et le cout tombe
+                    # du cote de l'affichage, ou il appartient.
+                    toile = cv2.resize(toile, self.affichage,
+                                       interpolation=cv2.INTER_LINEAR)
                 t2 = time.time()
                 cv2.imshow(self.titre, toile)
                 cv2.waitKey(1)                 # sans quoi rien ne se rafraichit
