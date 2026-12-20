@@ -1,0 +1,41 @@
+# Noms imprimes sur les cartes Wurth, un par ligne.
+# Lus par trieur_ocr : la lecture n'est affichee que si elle correspond
+# a l'un d'eux, sinon le texte brut est montre en orange.
+# Completer au fur et a mesure : les ~500 cartes couvrent bien plus de
+# familles que les 29 dont les composants ont ete collectes.
+
+# --- series dont les composants sont dans le jeu de donnees ---
+MagI3C-FDSM
+WA-BCPH
+WA-SSTIE
+WCAP-ASLI
+WCAP-ATG5
+WCAP-CSGP
+WCAP-FTBP
+WE-CMBNC
+WE-CNSW
+WE-HIC
+WE-MPSB
+WE-PD
+WE-STAR-TEC
+WE-TGFG
+WE-TI
+WE-XTAL
+WL-S7DS
+WL-TMRC
+WP-PLUG
+WR-CIRCM
+WR-DC
+WR-MPC4
+WR-SMA
+WR-TBL
+WR-USB
+WS-DITV
+WS-MITV
+WS-TATV
+WS-TOTV
+
+# --- autres cartes rencontrees ---
+WE-MCI
+WE-MCA
+WE-CMB-NiZn

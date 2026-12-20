@@ -38,3 +38,4 @@ __pycache__/
 *.jpg
 *.csv
 bras_molettes.json
+!cartes_wurth.txt

@@ -82,17 +82,18 @@ def redresser(img, piece):
     depart = int(np.argmin(pts.sum(axis=1)))
     source = np.roll(pts, -depart, axis=0).astype(np.float32)
 
-    # Sens du tour : l'aire signee dit s'il est horaire. On veut l'ordre
-    # haut-gauche, haut-droit, bas-droit, bas-gauche, donc le sens horaire
-    # dans un repere image dont l'axe y descend.
+    # Sens du tour. La cible est [0,0], [L,0], [L,H], [0,H], dont l'aire
+    # signee vaut +2LH : la source doit donc tourner dans le MEME sens,
+    # c'est-a-dire avoir elle aussi une aire signee positive. Sinon
+    # getPerspectiveTransform fabrique un miroir, et le texte se lit a
+    # l'envers -- "WR-DC" ressort en "H908-AW".
     aire = 0.0
     for i in range(4):
         x1, y1 = source[i]
         x2, y2 = source[(i + 1) % 4]
         aire += x1 * y2 - x2 * y1
-    if aire > 0:
-        source = source[::-1]
-        source = np.roll(source, 1, axis=0)
+    if aire < 0:
+        source = np.roll(source[::-1], 1, axis=0)
 
     # Portrait : si le premier cote est plus long que le second, la carte
     # est couchee ; on decale d'un cran pour la remettre debout.
