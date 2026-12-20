@@ -39,3 +39,4 @@ __pycache__/
 *.csv
 bras_molettes.json
 !cartes_wurth.txt
+!bras_lanceur.py

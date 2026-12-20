@@ -139,14 +139,14 @@ echo "ecran toujours allume : $SCRIPT_ECRAN"
 # 4. Icones du bureau --------------------------------------------------------
 # XFCE refuse de lancer une icone qu'il n'a pas vue marquee comme sure : le
 # script de session (demo-ecran.sh) la marque a chaque ouverture.
-icone() {   # icone <fichier> <nom> <description> <image> <programme.py>
+icone() {   # icone <fichier> <nom> <description> <image> <programme.py> [args]
     cat > "$BUREAU/$1.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=$2
 Comment=$3
 Icon=$4
-Exec=$PYTHON $MAISON/$5
+Exec=$PYTHON $MAISON/$5 ${6:-}
 Path=$MAISON
 Terminal=false
 EOF
@@ -154,6 +154,18 @@ EOF
     echo "icone : $BUREAU/$1.desktop"
 }
 mkdir -p "$BUREAU"
+
+# Les deux icones de demonstration passent par bras_lanceur.py : il pose
+# les questions (simulateur sur HDMI ou non, servos, page web) puis lance
+# ce qu'il faut. Une icone n'a pas de terminal, donc pas de place pour des
+# options en ligne de commande, et il faut bien les choisir quelque part.
+icone demo-bras "Bras robot" \
+      "Pilotage du bras par la main — ecran de lancement" \
+      applications-engineering bras_lanceur.py
+icone demo-trieur "Trieur de composants" \
+      "Reconnaissance des 29 familles Wurth et des cartes" \
+      edit-find bras_lanceur.py --trieur
+
 icone demo-mise-au-point "Mise au point" \
       "Retour camera pour regler la nettete de l'objectif" camera-photo mise_au_point.py
 icone demo-collecte-trieur "Collecte trieur" \
