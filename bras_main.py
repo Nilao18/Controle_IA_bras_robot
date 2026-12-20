@@ -2142,7 +2142,7 @@ class Ecran(threading.Thread):
     """
 
     def __init__(self, main, titre="bras robot", plein_ecran=True,
-                 geometrie=None):
+                 geometrie=None, echelle=1.0):
         super().__init__(daemon=True)
         self.main = main
         self.titre = titre
@@ -2151,8 +2151,17 @@ class Ecran(threading.Thread):
         self.geometrie = geometrie
         self.plein_ecran = plein_ecran and not geometrie
         # affichage_possible() a deja pose DISPLAY ; xrandr en a besoin aussi
-        self.taille = ((geometrie[2], geometrie[3]) if geometrie
-                       else _taille_ecran())
+        base = ((geometrie[2], geometrie[3]) if geometrie
+                else _taille_ecran())
+        # Composer plus petit et laisser Qt agrandir : une composition
+        # coute 41 a 75 ms sur cette carte, dominee par l'effacement, le
+        # redimensionnement et le blit d'une image 1080x1920 -- pas par le
+        # calcul. Les trois varient comme la surface, donc une demi-echelle
+        # les divise par quatre. Le retour etant alimente par la boucle de
+        # detection, ces millisecondes sont prises sur le pilotage.
+        e = max(0.25, min(1.0, float(echelle)))
+        self.echelle = e
+        self.taille = (max(320, int(base[0] * e)), max(240, int(base[1] * e)))
         self.travail = None
         self.verrou = threading.Lock()
         self.arret = False
@@ -2770,7 +2779,11 @@ def principal(args) -> int:
         geometrie = (x, y, l, h)
 
     if not args.sans_ecran and affichage_possible():
-        ecran = Ecran(main, plein_ecran=not args.fenetre, geometrie=geometrie)
+        ecran = Ecran(main, plein_ecran=not args.fenetre, geometrie=geometrie,
+                      echelle=args.echelle_ecran)
+        if ecran.echelle < 0.999:
+            print("Retour HDMI compose en %dx%d puis agrandi (echelle %.2f)"
+                  % (ecran.taille[0], ecran.taille[1], ecran.echelle))
         ecran.start()
         # La calibration peut lever SystemExit - "main non detectee" - bien
         # avant le `finally` qui ferme tout. Le fil d'ecran tournait alors
@@ -3250,6 +3263,11 @@ if __name__ == "__main__":
                         "defaut : ceci permet d'en changer un sans serveur")
     p.add_argument("--fenetre", action="store_true",
                    help="retour HDMI dans une fenetre plutot qu'en plein ecran")
+    p.add_argument("--echelle-ecran", type=float, default=1.0, metavar="F",
+                   help="compose le retour HDMI a F fois la taille de "
+                        "l'ecran et laisse Qt agrandir (0.5 divise par "
+                        "quatre le cout de composition, 41 a 75 ms mesures "
+                        "en pleine taille). Entre 0.25 et 1.0")
     p.add_argument("--geometrie", default=None, metavar="LxH+X+Y",
                    help="place et dimensionne la fenetre HDMI, par exemple "
                         "1080x960+0+0 ; exclut le plein ecran. Sert quand le "
