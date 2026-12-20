@@ -271,8 +271,10 @@ class Fenetre:
         self.v_t_hdmi = tk.BooleanVar(value=True)
         self.v_t_numero = tk.BooleanVar(value=False)
         self._case(p, "Afficher sur l'ecran HDMI", self.v_t_hdmi,
-                   "Sinon, uniquement depuis le PC sur "
-                   "http://<carte>:%d" % PORT_TRIEUR)
+                   "Fenetre native, sans navigateur. Touches : q pour "
+                   "quitter, f pour reprendre le fond. La page reste "
+                   "accessible depuis le PC sur http://<carte>:%d"
+                   % PORT_TRIEUR)
         self._case(p, "Afficher la reference article complete",
                    self.v_t_numero,
                    "Le numero a commander sous le nom de la famille.")
@@ -318,17 +320,15 @@ class Fenetre:
         cmd = [PYTHON, os.path.join(RACINE, "trieur_direct.py")]
         if self.v_t_numero.get():
             cmd.append("--numero")
+        # Affichage natif, pas de navigateur. Le trieur ne montre qu'une
+        # image : un Chromium en plus reclamait 400 a 500 Mio sur les 960
+        # disponibles, la carte passait en memoire d'echange et l'image se
+        # figeait -- segmentation de 130 a 307 ms, mesure sur la carte.
+        if self.v_t_hdmi.get():
+            cmd.append("--hdmi")
         self.racine.withdraw()
         self.dire("Demarrage du trieur...")
         self.lanceur.demarrer(cmd, JOURNAL_TRIEUR)
-        if self.v_t_hdmi.get():
-            if self.lanceur.attendre_serveur(PORT_TRIEUR):
-                self.lanceur.demarrer(
-                    commande_chromium("http://127.0.0.1:%d/" % PORT_TRIEUR),
-                    os.path.expanduser("~/trieur_affichage.log"))
-            else:
-                self.dire("Le trieur n'a pas repondu : voir %s"
-                          % JOURNAL_TRIEUR)
         self.surveiller(JOURNAL_TRIEUR)
 
     def surveiller(self, journal):

@@ -131,6 +131,7 @@ class LectureCartes:
         return nom, texte, score
 
 PORT = 8082                # 8080 : simulateur du bras, 8081 : cadrage
+TITRE = "trieur de composants"
 DEFINITION = (2048, 1536)
 ATTENTE_FOND = 5.0         # secondes pour degager le plateau
 
@@ -213,6 +214,7 @@ def mesure_carte(img, piece, mm_par_px):
 _derniere = [None]
 _etat = ["demarrage"]
 _demande_fond = [False]
+_arret = [False]
 _commandes = []          # reglages demandes depuis la page, a appliquer
 _reglages = {"pose": 0, "gain": 0, "brules": 0.0, "masquees": 0}
 
@@ -405,6 +407,7 @@ button{padding:7px 12px;font-size:15px;border:0;border-radius:5px;
 background:#333;color:#eee;cursor:pointer}
 button:hover{background:#444}
 #b{background:#2b7;color:#000;font-weight:bold}
+#q{background:#a33;color:#fff;font-weight:bold;margin-left:14px}
 .t{font-size:13px;color:#9ad;margin:0 3px 0 9px}
 #e{font-size:13px;color:#fc6;margin-left:auto}
 </style></head><body>
@@ -422,6 +425,8 @@ button:hover{background:#444}
 <span class='t'>coul</span>
 <button onclick="go('/reglage?quoi=coul&sens=-1')">&minus;</button>
 <button onclick="go('/reglage?quoi=coul&sens=1')">+</button>
+<button id='q' onclick="if(confirm('Arreter le trieur ?'))go('/quitter')">
+QUITTER</button>
 <span id='e'></span>
 </div>
 <img id='v'><script>
@@ -451,6 +456,9 @@ class Page(BaseHTTPRequestHandler):
         self.wfile.write(corps)
 
     def do_GET(self):
+        if self.path.startswith("/quitter"):
+            _arret[0] = True
+            return self._texte("arret demande")
         if self.path.startswith("/fond"):
             _demande_fond[0] = True
             return self._texte("fond demande")
@@ -548,6 +556,11 @@ def main():
     p.add_argument("--dataset", default=os.path.expanduser("~/dataset_trieur"))
     p.add_argument("--carte-mm", default=None,
                    help="dimensions d'une carte, ex. 63x88 (mesurees)")
+    p.add_argument("--hdmi", action="store_true",
+                   help="afficher dans une fenetre sur l'ecran de la carte, "
+                        "sans navigateur")
+    p.add_argument("--fenetre", action="store_true",
+                   help="avec --hdmi : fenetre plutot que plein ecran")
     args = p.parse_args()
 
     if args.carte_mm:
@@ -624,6 +637,11 @@ def main():
     serveur = ThreadingHTTPServer(("0.0.0.0", args.port), Page)
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     print("Retour : http://<carte>:%d" % args.port)
+    if args.hdmi:
+        print("Affichage sur l'ecran de la carte. Touches :")
+        print("   q ou Echap : quitter      f : reprendre le fond")
+        print("   + / -      : pose         g / b : gain")
+        print("   l / m      : seuil lum    c / v : seuil couleur")
     print()
     print("DEGAGE LE PLATEAU : le fond est pris dans %.0f secondes."
           % ATTENTE_FOND)
@@ -636,6 +654,7 @@ def main():
                 [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
         time.sleep(1.0)
 
+    fenetre_ouverte = [False]
     fond = None
     try:
         while True:
@@ -753,14 +772,51 @@ def main():
                                       "%.0f x %.0f mm, nom illisible"
                                       % (petit, grand)))
 
+            vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0])
             _derniere[0] = cv2.imencode(
-                ".jpg", annoter(img, resultats, ms_seg, ms_ia, _etat[0]),
-                [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+                ".jpg", vue, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+
+            if args.hdmi:
+                if not fenetre_ouverte[0]:
+                    cv2.namedWindow(TITRE, cv2.WINDOW_NORMAL)
+                    if not args.fenetre:
+                        cv2.setWindowProperty(TITRE, cv2.WND_PROP_FULLSCREEN,
+                                              cv2.WINDOW_FULLSCREEN)
+                    fenetre_ouverte[0] = True
+                cv2.imshow(TITRE, vue)
+                touche = cv2.waitKey(1) & 0xFF
+                if touche in (ord("q"), 27):
+                    break
+                elif touche == ord("f"):
+                    _demande_fond[0] = True
+                elif touche in (ord("+"), ord("=")):
+                    _commandes.append(("pose", +1))
+                elif touche == ord("-"):
+                    _commandes.append(("pose", -1))
+                elif touche == ord("g"):
+                    _commandes.append(("gain", +1))
+                elif touche == ord("b"):
+                    _commandes.append(("gain", -1))
+                elif touche == ord("l"):
+                    _commandes.append(("lum", +1))
+                elif touche == ord("m"):
+                    _commandes.append(("lum", -1))
+                elif touche == ord("c"):
+                    _commandes.append(("coul", +1))
+                elif touche == ord("v"):
+                    _commandes.append(("coul", -1))
+
+            if _arret[0]:
+                print("\nArret demande depuis la page.")
+                break
     except KeyboardInterrupt:
         print("\nArret.")
     finally:
         flux.arreter()
         flux.release()
+        if fenetre_ouverte[0]:
+            cv2.destroyAllWindows()
+            cv2.waitKey(1)
     return 0
 
 
