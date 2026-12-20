@@ -77,7 +77,13 @@ class LectureCartes:
     """
 
     ECART_MAXI = 9.0        # ecart moyen par pixel, sur 255
-    DUREE_S = 8.0           # au-dela, on relit de toute facon
+    DUREE_S = 8.0           # duree de vie d'une lecture reussie
+    # Un echec ne se garde qu'un instant. L'OCR est intermittent : la meme
+    # carte se lit sur une image et pas sur la suivante, au gre du bruit et
+    # des micro-variations d'exposition. Memoriser un echec aussi longtemps
+    # qu'une reussite revient a s'interdire de reessayer, et la carte reste
+    # affichee illisible alors qu'une seule image de plus aurait suffi.
+    DUREE_ECHEC_S = 1.0
 
     def __init__(self, mm_par_px):
         self.mm_par_px = mm_par_px
@@ -107,13 +113,19 @@ class LectureCartes:
         maintenant = time.time()
         if signature is not None:
             for sig, instant, nom, texte, score in self.memoire:
-                if maintenant - instant > self.DUREE_S:
+                age = maintenant - instant
+                if age > (self.DUREE_S if nom else self.DUREE_ECHEC_S):
                     continue
                 if float(np.abs(sig - signature).mean()) < self.ECART_MAXI:
                     return nom, texte, score
 
         nom, texte, score = ocr.lire(img, piece, self.noms)
         if signature is not None:
+            # Une entree perimee pour cette meme carte laisse la place a la
+            # nouvelle, sans quoi un vieil echec resterait devant la file.
+            self.memoire = [
+                e for e in self.memoire
+                if float(np.abs(e[0] - signature).mean()) >= self.ECART_MAXI]
             self.memoire.append((signature, maintenant, nom, texte, score))
             del self.memoire[:-8]
         return nom, texte, score
