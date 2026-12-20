@@ -36,12 +36,41 @@ from trieur_direct import Classifieur, libelle
 RACINE = os.path.expanduser("~/dataset_trieur")
 
 
+def elargir(img, fraction):
+    """Ajoute une marge autour de la vignette, comme une boite trop grande.
+
+    Un seuil de segmentation trop bas fait entrer l'ombre portee dans la
+    boite : la piece occupe alors une part plus faible du cadre, et se
+    retrouve decentree du cote de l'ombre. C'est exactement ce que cette
+    fonction imite, pour mesurer ce que le reseau y perd.
+
+    La marge est remplie avec la couleur mediane du bord, qui est celle du
+    plateau -- comme le fait decouper() a la collecte.
+    """
+    if fraction <= 0:
+        return img
+    h, l = img.shape[:2]
+    bord = np.concatenate([img[0, :, :], img[-1, :, :],
+                           img[:, 0, :], img[:, -1, :]])
+    fond = np.median(bord, axis=0)
+    mh, ml = int(h * fraction), int(l * fraction)
+    grande = np.full((h + 2 * mh, l + 2 * ml, 3), fond, dtype=img.dtype)
+    # decentrage : l'ombre n'est jamais repartie des deux cotes
+    dy = random.randint(0, 2 * mh) if mh else 0
+    dx = random.randint(0, 2 * ml) if ml else 0
+    grande[dy:dy + h, dx:dx + l] = img
+    return grande
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--racine", default=RACINE)
     p.add_argument("--modele", default=os.path.expanduser("~/trieur.onnx"))
     p.add_argument("--config", default=os.path.expanduser("~/config_trieur.json"))
     p.add_argument("--par-famille", type=int, default=10)
+    p.add_argument("--marge", type=float, default=0.0,
+                   help=("elargit artificiellement chaque vignette de cette"
+                         " fraction, pour simuler une boite trop grande"))
     args = p.parse_args()
 
     for chemin in (args.modele, args.config):
@@ -53,8 +82,10 @@ def main():
     rng = random.Random(11)
 
     print()
-    print("%d familles, %d vignettes par famille"
-          % (len(clf.familles), args.par_famille))
+    print("%d familles, %d vignettes par famille%s"
+          % (len(clf.familles), args.par_famille,
+             "" if args.marge <= 0
+             else ", elargies de %.0f%%" % (100 * args.marge)))
     print()
 
     total, justes = 0, 0
@@ -76,7 +107,7 @@ def main():
         for n in choix:
             img = cv2.imread(os.path.join(dossier, n), cv2.IMREAD_COLOR)
             if img is not None:
-                decoupes.append(img)
+                decoupes.append(elargir(img, args.marge))
         if not decoupes:
             continue
 
