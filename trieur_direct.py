@@ -64,34 +64,58 @@ except ImportError:
 class LectureCartes:
     """Lit le nom d'une carte, et evite de le relire a chaque image.
 
-    L'OCR coute bien plus cher qu'une classification, et une carte posee
-    sur le plateau ne change pas de nom entre deux images. On retient donc
-    la lecture, reutilisee tant que la carte reste au meme endroit : plus
-    de 15 mm de deplacement, et on relit.
+    L'OCR coute bien plus cher qu'une classification, d'ou le cache. Mais
+    il est indexe sur CE QUE MONTRE la carte, pas sur l'endroit ou elle se
+    trouve : une carte retiree et remplacee par une autre au meme endroit
+    garderait sinon le nom de la premiere, ce qui est exactement ce qui
+    s'est produit.
+
+    L'empreinte est une vignette 16x16 en niveaux de gris de la zone de la
+    carte. Deux cartes differentes n'ont ni le meme nom imprime ni les
+    memes photos : leurs empreintes different largement. La meme carte
+    legerement deplacee garde la sienne, a quelques niveaux pres.
     """
 
-    DISTANCE_MM = 15.0
+    ECART_MAXI = 9.0        # ecart moyen par pixel, sur 255
+    DUREE_S = 8.0           # au-dela, on relit de toute facon
 
     def __init__(self, mm_par_px):
         self.mm_par_px = mm_par_px
         self.noms = ocr.charger_noms() if ocr and ocr.DISPONIBLE else []
-        self.memoire = []            # (cx_mm, cy_mm, nom, texte, score)
+        self.memoire = []            # (empreinte, instant, nom, texte, score)
 
     @property
     def actif(self):
         return bool(ocr and ocr.DISPONIBLE)
 
+    @staticmethod
+    def empreinte(img, boite):
+        x, y, l, h = boite
+        H, W = img.shape[:2]
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(W, x + l), min(H, y + h)
+        if x1 - x0 < 16 or y1 - y0 < 16:
+            return None
+        zone = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+        petite = cv2.resize(zone, (16, 16), interpolation=cv2.INTER_AREA)
+        return petite.astype(np.float32)
+
     def lire(self, img, piece):
-        centre = getattr(piece, "centre", None)
-        if not self.actif or not centre:
+        if not self.actif:
             return None, "", 0.0
-        cx, cy = centre[0] * self.mm_par_px, centre[1] * self.mm_par_px
-        for mx, my, nom, texte, score in self.memoire:
-            if abs(mx - cx) < self.DISTANCE_MM and abs(my - cy) < self.DISTANCE_MM:
-                return nom, texte, score
+        signature = self.empreinte(img, piece.boite)
+        maintenant = time.time()
+        if signature is not None:
+            for sig, instant, nom, texte, score in self.memoire:
+                if maintenant - instant > self.DUREE_S:
+                    continue
+                if float(np.abs(sig - signature).mean()) < self.ECART_MAXI:
+                    return nom, texte, score
+
         nom, texte, score = ocr.lire(img, piece, self.noms)
-        self.memoire.append((cx, cy, nom, texte, score))
-        del self.memoire[:-8]
+        if signature is not None:
+            self.memoire.append((signature, maintenant, nom, texte, score))
+            del self.memoire[:-8]
         return nom, texte, score
 
 PORT = 8082                # 8080 : simulateur du bras, 8081 : cadrage
@@ -171,7 +195,7 @@ _derniere = [None]
 _etat = ["demarrage"]
 _demande_fond = [False]
 _commandes = []          # reglages demandes depuis la page, a appliquer
-_reglages = {"pose": 0, "gain": 0, "brules": 0.0}
+_reglages = {"pose": 0, "gain": 0, "brules": 0.0, "masquees": 0}
 
 
 class Camera:
@@ -330,9 +354,12 @@ def annoter(img, resultats, ms_seg, ms_ia, etat):
             cv2.putText(out, detail, (x, base + 26),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, BLANC, 1, cv2.LINE_AA)
 
-    bandeau = ("%d piece(s)   segmentation %d ms   reseau %d ms   "
+    bandeau = ("%d piece(s)%s   segmentation %d ms   reseau %d ms   "
                "seuils %d/%d   pose %d   gain %d   brules %.1f%%"
-               % (len(resultats), ms_seg, ms_ia, seg.SEUIL_L, seg.SEUIL_AB,
+               % (len(resultats),
+                  "" if not _reglages["masquees"]
+                  else "   %d ecartee(s) sur une carte" % _reglages["masquees"],
+                  ms_seg, ms_ia, seg.SEUIL_L, seg.SEUIL_AB,
                   _reglages["pose"], _reglages["gain"], _reglages["brules"]))
     H = out.shape[0]
     cv2.rectangle(out, (0, H - 64), (out.shape[1], H), (20, 20, 20), -1)
@@ -630,9 +657,37 @@ def main():
 
             t0 = time.time()
             toutes = seg.pieces(img, fond)
-            trouvees, cartes = [], []
+
+            # Les cartes d'abord : tout ce qui tombe dans l'une d'elles est
+            # imprime dessus, donc jamais un composant pose sur le plateau.
+            # Le logo WE, en particulier, ressort volontiers comme une
+            # piece a part entiere.
+            emprises = []
+            for q in toutes:
+                if q.motif.startswith("trop grosse"):
+                    d = getattr(q, "dims", None)
+                    c = getattr(q, "centre", None)
+                    if d and c:
+                        emprises.append(cv2.boxPoints((c, d, float(q.angle))))
+
+            def dans_une_carte(piece):
+                c = getattr(piece, "centre", None)
+                if not c:
+                    x, y, l, h = piece.boite
+                    c = (x + l / 2.0, y + h / 2.0)
+                for poly in emprises:
+                    if cv2.pointPolygonTest(np.float32(poly),
+                                            (float(c[0]), float(c[1])),
+                                            False) >= 0:
+                        return True
+                return False
+
+            trouvees, cartes, masquees = [], [], 0
             for q in toutes:
                 if q.valide:
+                    if dans_une_carte(q):
+                        masquees += 1
+                        continue
                     trouvees.append(q)
                 elif q.motif.startswith("trop grosse"):
                     # Candidate carte : trop grande pour un composant, ce
@@ -640,6 +695,7 @@ def main():
                     ok, petit, grand, part = mesure_carte(
                         img, q, clf.mm_par_px)
                     cartes.append((q, ok, petit, grand, part))
+            _reglages["masquees"] = masquees
             ms_seg = int(1000 * (time.time() - t0))
 
             t1 = time.time()
