@@ -139,6 +139,13 @@ BLEU = (255, 190, 60)
 # au motif qu'une forme couvrant plus de 8 % du champ est une main ou des
 # pieces collees. Une carte en couvre 11,8 %.
 CARTE_MM = (80.0, 120.0)        # mesure le 20/12
+
+# Familles que le seuil de confiance surveille. Elles mesurent 6,1, 6,3 et
+# 6,6 mm : la taille ne les separe pas entre elles, seule la couleur le
+# fait, et le terrain a montre qu'elles se confondent dans les trois sens.
+# Remplace ce que porte config_trieur.json, qui n'en connaissait que deux.
+# --groupe sur la ligne de commande a le dernier mot.
+GROUPE_DEFAUT = ["mlcc", "ferrite_pcb", "mode_commun_data"]
 CARTE_TOLERANCE = 0.22          # +/- sur chaque cote
 CARTE_ROUGE_MINI = 0.12         # part de rouge attendue sur le pourtour
 
@@ -547,17 +554,20 @@ def main():
 
     print("Chargement du reseau...")
     clf = Classifieur(args.modele, args.config, args.numero)
-    if args.groupe is not None:
-        clf.groupe = {d.strip() for d in args.groupe.split(",") if d.strip()}
-        inconnues = clf.groupe - set(clf.familles)
-        if inconnues:
-            print("Familles inconnues dans --groupe : %s"
-                  % ", ".join(sorted(inconnues)))
-            return 1
+    demande = args.groupe.split(",") if args.groupe is not None \
+        else GROUPE_DEFAUT
+    clf.groupe = {d.strip() for d in demande if d.strip()}
+    inconnues = clf.groupe - set(clf.familles)
+    if inconnues:
+        print("Familles inconnues dans le groupe : %s"
+              % ", ".join(sorted(inconnues)))
+        return 1
     seg.regler_echelle(clf.mm_par_px)
-    print("  %d familles, entree %dx%d, seuil %.2f sur %s"
-          % (len(clf.familles), clf.definition, clf.definition,
-             clf.seuil_groupe, ", ".join(sorted(clf.groupe)) or "(aucun)"))
+    print("  %d familles, entree %dx%d" % (len(clf.familles),
+                                           clf.definition, clf.definition))
+    print("  seuil %.2f sur %s" % (
+        clf.seuil_groupe,
+        ", ".join(libelle(d) for d in sorted(clf.groupe)) or "(aucune)"))
 
     # Les seuils decoupent les vignettes : ils doivent etre ceux de la
     # collecte, sans quoi le reseau voit des cadrages inconnus de lui.
