@@ -216,6 +216,7 @@ _etat = ["demarrage"]
 _demande_fond = [False]
 _arret = [False]
 _dernier_clic = [""]
+_survol = [None]
 _commandes = []          # reglages demandes depuis la page, a appliquer
 _reglages = {"pose": 0, "gain": 0, "brules": 0.0, "masquees": 0}
 
@@ -379,7 +380,15 @@ def dessiner_boutons(out):
     def poser(texte, action, large=False, couleur=(70, 70, 70)):
         nonlocal x
         l = int(h * (3.4 if large else 1.25))
+        vise = (_survol[0] == action)
+        if vise:
+            # Le curseur ne peut pas changer de forme : highgui ne l'expose
+            # pas. C'est donc le bouton qui reagit, ce qui vaut mieux sur
+            # une dalle tactile, ou il n'y a aucun curseur a changer.
+            couleur = tuple(min(255, int(c * 1.55) + 30) for c in couleur)
         cv2.rectangle(out, (x, marge), (x + l, marge + h), couleur, -1)
+        if vise:
+            cv2.rectangle(out, (x, marge), (x + l, marge + h), BLANC, 2)
         e = cv2.getTextSize(texte, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)[0]
         cv2.putText(out, texte, (x + (l - e[0]) // 2, marge + (h + e[1]) // 2),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, BLANC, 2, cv2.LINE_AA)
@@ -582,7 +591,7 @@ def souris(evenement, x, y, drapeaux, param):
     petites devant l'image. Le dernier clic est garde pour l'afficher dans
     le bandeau, de quoi comprendre si rien ne repond.
     """
-    if evenement != cv2.EVENT_LBUTTONDOWN:
+    if evenement not in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_MOUSEMOVE):
         return
     hauteur, largeur = param
     essais = [(int(x), int(y))]
@@ -599,6 +608,10 @@ def souris(evenement, x, y, drapeaux, param):
         action = bouton_sous(xi, yi)
         if action:
             break
+
+    _survol[0] = action
+    if evenement == cv2.EVENT_MOUSEMOVE:
+        return
 
     _dernier_clic[0] = "clic %s -> %s" % (
         " ou ".join("%d,%d" % p for p in essais), action or "(hors bouton)")
