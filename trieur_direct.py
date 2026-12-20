@@ -248,20 +248,25 @@ def annoter(img, resultats, ms_seg, ms_ia, etat):
 
 PAGE = b"""<!DOCTYPE html><html><head><meta charset='utf-8'>
 <title>trieur</title><style>
-body{margin:0;background:#111;color:#ddd;font-family:sans-serif}
-#v{display:block;max-width:100vw;max-height:84vh;margin:auto}
-#barre{position:fixed;top:0;left:0;right:0;padding:10px 12px;
-background:rgba(17,17,17,.88);display:flex;gap:8px;align-items:center;
-flex-wrap:wrap;z-index:9}
-button{padding:10px 14px;font-size:16px;border:0;border-radius:6px;
+/* La barre est dans le flux, pas au-dessus : l'image ne doit jamais
+   passer dessous. Le plateau est ce qu'on regarde, pas les boutons. */
+html,body{margin:0;height:100%;background:#111;color:#ddd;
+font-family:sans-serif}
+body{display:flex;flex-direction:column}
+#barre{flex:0 0 auto;padding:7px 10px;background:#1b1b1b;display:flex;
+gap:6px;align-items:center;flex-wrap:wrap;
+border-bottom:1px solid #000}
+#v{flex:1 1 auto;min-height:0;min-width:0;object-fit:contain;
+align-self:center;max-width:100%}
+button{padding:7px 12px;font-size:15px;border:0;border-radius:5px;
 background:#333;color:#eee;cursor:pointer}
 button:hover{background:#444}
 #b{background:#2b7;color:#000;font-weight:bold}
-.t{font-size:14px;color:#9ad;margin:0 4px 0 10px}
-#e{font-size:14px;color:#fc6;margin-left:auto}
+.t{font-size:13px;color:#9ad;margin:0 3px 0 9px}
+#e{font-size:13px;color:#fc6;margin-left:auto}
 </style></head><body>
 <div id='barre'>
-<button id='b' onclick="go('/fond')">PRENDRE LE FOND (plateau vide)</button>
+<button id='b' onclick="go('/fond')">FOND (plateau vide)</button>
 <span class='t'>pose</span>
 <button onclick="go('/reglage?quoi=pose&sens=-1')">&minus;</button>
 <button onclick="go('/reglage?quoi=pose&sens=1')">+</button>
