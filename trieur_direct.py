@@ -356,6 +356,9 @@ def main():
     p.add_argument("--focus", type=int, default=FOCUS_SERVICE)
     p.add_argument("--numero", action="store_true",
                    help="affiche aussi la reference article complete")
+    p.add_argument("--groupe", default=None,
+                   help=("familles proches soumises au seuil, separees par"
+                         " des virgules ; remplace celles de la config"))
     args = p.parse_args()
 
     for chemin in (args.modele, args.config):
@@ -365,6 +368,13 @@ def main():
 
     print("Chargement du reseau...")
     clf = Classifieur(args.modele, args.config, args.numero)
+    if args.groupe is not None:
+        clf.groupe = {d.strip() for d in args.groupe.split(",") if d.strip()}
+        inconnues = clf.groupe - set(clf.familles)
+        if inconnues:
+            print("Familles inconnues dans --groupe : %s"
+                  % ", ".join(sorted(inconnues)))
+            return 1
     seg.regler_echelle(clf.mm_par_px)
     print("  %d familles, entree %dx%d, seuil %.2f sur %s"
           % (len(clf.familles), clf.definition, clf.definition,
