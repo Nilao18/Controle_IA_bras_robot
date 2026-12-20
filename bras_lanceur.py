@@ -266,10 +266,13 @@ class Fenetre:
                     "Le retour camera et les donnees s'affichent toujours "
                     "sur l'ecran HDMI.")
         self.v_servos = tk.BooleanVar(value=True)
+        self.v_hdmi = tk.BooleanVar(value=True)
         self.v_simu = tk.BooleanVar(value=False)
         self.v_serveur = tk.BooleanVar(value=False)
         self._case(p, "Piloter les servos", self.v_servos,
                    "Decoche pour voir la detection sans faire bouger le bras.")
+        self._case(p, "Afficher sur l'ecran HDMI", self.v_hdmi,
+                   "Retour camera et donnees, en plein ecran.")
         self._case(p, "Simulateur 3D sur l'ecran HDMI", self.v_simu,
                    "Dalle partagee : camera en haut, simulateur en bas. "
                    "DECONSEILLE sur cette carte — le navigateur reclame "
@@ -287,12 +290,14 @@ class Fenetre:
         self._titre(p, "Trieur de composants",
                     "Reconnait 29 familles Wurth et lit le nom des cartes.")
         self.v_t_hdmi = tk.BooleanVar(value=True)
+        self.v_t_serveur = tk.BooleanVar(value=True)
         self.v_t_numero = tk.BooleanVar(value=False)
         self._case(p, "Afficher sur l'ecran HDMI", self.v_t_hdmi,
                    "Fenetre native, sans navigateur. Touches : q pour "
-                   "quitter, f pour reprendre le fond. La page reste "
-                   "accessible depuis le PC sur http://<carte>:%d"
-                   % PORT_TRIEUR)
+                   "quitter, f pour reprendre le fond.")
+        self._case(p, "Page web accessible depuis le PC", self.v_t_serveur,
+                   "http://<carte>:%d — les deux affichages peuvent "
+                   "cohabiter." % PORT_TRIEUR)
         self._case(p, "Afficher la reference article complete",
                    self.v_t_numero,
                    "Le numero a commander sous le nom de la famille.")
@@ -306,16 +311,21 @@ class Fenetre:
 
     # ------------------------------------------------------------ actions
     def lancer_bras(self):
+        if not self.v_hdmi.get() and not self.v_serveur.get():
+            self.dire("Coche au moins un affichage : ecran HDMI ou page web.")
+            return
         cmd = [PYTHON, os.path.join(RACINE, "bras_main.py")]
         if self.v_servos.get():
             cmd.append("--servos")
         if self.v_serveur.get() or self.v_simu.get():
             cmd.append("--serveur")
+        if not self.v_hdmi.get():
+            cmd.append("--sans-ecran")
 
-        haut = None
-        if self.v_simu.get():
+        if self.v_simu.get() and self.v_hdmi.get():
+            # Deux fenetres plein ecran ne tiennent pas sur une dalle :
+            # camera en haut, simulateur en bas.
             L, H = self.ecran
-            haut = (0, 0, L, H // 2)
             cmd += ["--geometrie", "%dx%d+%d+%d" % (L, H // 2, 0, 0)]
 
         self.lanceur.liberer(["bras_main.py", "trieur_direct.py",
@@ -337,9 +347,14 @@ class Fenetre:
         self.surveiller(JOURNAL_BRAS)
 
     def lancer_trieur(self):
+        if not self.v_t_hdmi.get() and not self.v_t_serveur.get():
+            self.dire("Coche au moins un affichage : ecran HDMI ou page web.")
+            return
         cmd = [PYTHON, os.path.join(RACINE, "trieur_direct.py")]
         if self.v_t_numero.get():
             cmd.append("--numero")
+        if not self.v_t_serveur.get():
+            cmd.append("--sans-serveur")
         # Affichage natif, pas de navigateur. Le trieur ne montre qu'une
         # image : un Chromium en plus reclamait 400 a 500 Mio sur les 960
         # disponibles, la carte passait en memoire d'echange et l'image se

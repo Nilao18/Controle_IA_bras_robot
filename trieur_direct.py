@@ -359,11 +359,59 @@ class Classifieur:
         return libelle(nom), VERT, detail
 
 
-def annoter(img, resultats, ms_seg, ms_ia, etat):
+_boutons = []            # (x, y, l, h, action) dans le repere de l'image
+
+
+def dessiner_boutons(out):
+    """Barre de boutons en haut de l'image, pour l'affichage natif.
+
+    La fenetre OpenCV n'a pas de boutons : seules des touches. Or la
+    demonstration se fait au doigt sur une dalle, pas au clavier. On dessine
+    donc la barre dans l'image elle-meme et on ecoute les clics.
+    """
+    del _boutons[:]
+    H, W = out.shape[:2]
+    h = max(48, H // 26)
+    marge = max(8, W // 180)
+    x = marge
+
+    def poser(texte, action, large=False, couleur=(70, 70, 70)):
+        nonlocal x
+        l = int(h * (3.4 if large else 1.25))
+        cv2.rectangle(out, (x, marge), (x + l, marge + h), couleur, -1)
+        e = cv2.getTextSize(texte, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)[0]
+        cv2.putText(out, texte, (x + (l - e[0]) // 2, marge + (h + e[1]) // 2),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, BLANC, 2, cv2.LINE_AA)
+        _boutons.append((x, marge, l, h, action))
+        x += l + marge
+
+    poser("FOND", "fond", large=True, couleur=(90, 150, 40))
+    for libelle_, quoi in (("pose", "pose"), ("gain", "gain"),
+                           ("lum", "lum"), ("coul", "coul")):
+        cv2.putText(out, libelle_, (x, marge + h - 6),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 200), 1,
+                    cv2.LINE_AA)
+        x += int(h * 1.1)
+        poser("-", quoi + "-")
+        poser("+", quoi + "+")
+    poser("QUITTER", "quitter", large=True, couleur=(40, 40, 160))
+
+
+def bouton_sous(xi, yi):
+    for x, y, l, h, action in _boutons:
+        if x <= xi <= x + l and y <= yi <= y + h:
+            return action
+    return None
+
+
+def annoter(img, resultats, ms_seg, ms_ia, etat, boutons=False):
     out = img.copy()
+    if boutons:
+        dessiner_boutons(out)
+    reserve = (_boutons[0][1] + _boutons[0][3] + 30) if _boutons else 28
     for (x, y, l, h), texte, couleur, detail in resultats:
         cv2.rectangle(out, (x, y), (x + l, y + h), couleur, 3)
-        base = max(y - 10, 28)
+        base = max(y - 10, reserve)
         cv2.putText(out, texte, (x, base), cv2.FONT_HERSHEY_SIMPLEX,
                     0.9, (0, 0, 0), 5, cv2.LINE_AA)
         cv2.putText(out, texte, (x, base), cv2.FONT_HERSHEY_SIMPLEX,
@@ -519,6 +567,34 @@ def seuils_de_la_collecte(racine):
     return int(lum), int(coul)
 
 
+def souris(evenement, x, y, drapeaux, param):
+    """Clic sur un bouton de l'affichage natif.
+
+    En WINDOW_NORMAL, OpenCV rend les coordonnees dans le repere de la
+    fenetre, qui n'est pas celui de l'image : en plein ecran l'image de
+    2048 x 1536 est redessinee a la taille de la dalle. Sans conversion,
+    un clic tomberait systematiquement a cote. getWindowImageRect donne la
+    taille reellement affichee.
+    """
+    if evenement != cv2.EVENT_LBUTTONDOWN:
+        return
+    hauteur, largeur = param
+    try:
+        _, _, la, ha = cv2.getWindowImageRect(TITRE)
+    except cv2.error:
+        la, ha = largeur, hauteur
+    if la > 0 and ha > 0:
+        x = int(x * largeur / float(la))
+        y = int(y * hauteur / float(ha))
+    action = bouton_sous(x, y)
+    if action == "fond":
+        _demande_fond[0] = True
+    elif action == "quitter":
+        _arret[0] = True
+    elif action:
+        _commandes.append((action[:-1], 1 if action.endswith("+") else -1))
+
+
 def poser_seuils(flux, fond, n=6, marge=1.5):
     """Seuils poses sur le bruit du plateau vide, comme a la collecte."""
     dls, dabs = [], []
@@ -559,6 +635,9 @@ def main():
     p.add_argument("--hdmi", action="store_true",
                    help="afficher dans une fenetre sur l'ecran de la carte, "
                         "sans navigateur")
+    p.add_argument("--sans-serveur", action="store_true",
+                   help="ne pas servir la page web ; l'affichage HDMI "
+                        "devient alors le seul retour")
     p.add_argument("--fenetre", action="store_true",
                    help="avec --hdmi : fenetre plutot que plein ecran")
     args = p.parse_args()
@@ -634,9 +713,17 @@ def main():
     flux = Flux(cap)
     flux.attendre(8)
 
-    serveur = ThreadingHTTPServer(("0.0.0.0", args.port), Page)
-    threading.Thread(target=serveur.serve_forever, daemon=True).start()
-    print("Retour : http://<carte>:%d" % args.port)
+    if args.sans_serveur and not args.hdmi:
+        print("Ni page web ni ecran : il n'y aurait aucun retour.")
+        print("Ajoute --hdmi, ou retire --sans-serveur.")
+        return 2
+
+    if args.sans_serveur:
+        print("Page web desactivee.")
+    else:
+        serveur = ThreadingHTTPServer(("0.0.0.0", args.port), Page)
+        threading.Thread(target=serveur.serve_forever, daemon=True).start()
+        print("Retour : http://<carte>:%d" % args.port)
     if args.hdmi:
         print("Affichage sur l'ecran de la carte. Touches :")
         print("   q ou Echap : quitter      f : reprendre le fond")
@@ -772,7 +859,8 @@ def main():
                                       "%.0f x %.0f mm, nom illisible"
                                       % (petit, grand)))
 
-            vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0])
+            vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0],
+                          boutons=args.hdmi)
             _derniere[0] = cv2.imencode(
                 ".jpg", vue, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
 
@@ -782,6 +870,7 @@ def main():
                     if not args.fenetre:
                         cv2.setWindowProperty(TITRE, cv2.WND_PROP_FULLSCREEN,
                                               cv2.WINDOW_FULLSCREEN)
+                    cv2.setMouseCallback(TITRE, souris, vue.shape[:2])
                     fenetre_ouverte[0] = True
                 cv2.imshow(TITRE, vue)
                 touche = cv2.waitKey(1) & 0xFF
