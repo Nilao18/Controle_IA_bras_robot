@@ -75,22 +75,29 @@ BLEU = (255, 190, 60)
 # La segmentation les voit deja tres bien -- elle les rejetait seulement,
 # au motif qu'une forme couvrant plus de 8 % du champ est une main ou des
 # pieces collees. Une carte en couvre 11,8 %.
-CARTE_MM = (63.0, 88.0)
+CARTE_MM = (80.0, 120.0)        # mesure le 20/12
 CARTE_TOLERANCE = 0.22          # +/- sur chaque cote
 CARTE_ROUGE_MINI = 0.12         # part de rouge attendue sur le pourtour
 
 
-def mesure_carte(img, boite, mm_par_px):
+def mesure_carte(img, piece, mm_par_px):
     """(est_une_carte, petit_mm, grand_mm, part_de_rouge_du_pourtour).
 
-    Deux indices, et le second tranche : les dimensions d'une carte a
-    jouer, et un pourtour rouge. La taille seule suffirait presque -- aucun
-    composant du catalogue n'approche 88 mm -- mais deux pieces collees ou
-    une main peuvent l'atteindre. Le cadre rouge, lui, n'appartient qu'aux
-    cartes.
+    Deux indices, et le second tranche : les dimensions d'une carte, et un
+    pourtour rouge. La taille seule suffirait presque -- aucun composant du
+    catalogue n'approche 120 mm -- mais deux pieces collees ou une main
+    peuvent l'atteindre. Le cadre rouge, lui, n'appartient qu'aux cartes.
+
+    Les dimensions viennent du rectangle ORIENTE et non de la boite droite :
+    une carte de 80 x 120 posee de travers entre dans une boite droite de
+    103 x 134, et serait jugee hors format.
     """
-    x, y, l, h = boite
-    petit, grand = sorted((l * mm_par_px, h * mm_par_px))
+    x, y, l, h = piece.boite
+    dims = getattr(piece, "dims", None)
+    if dims:
+        petit, grand = dims[0] * mm_par_px, dims[1] * mm_par_px
+    else:                                   # ancienne segmentation
+        petit, grand = sorted((l * mm_par_px, h * mm_par_px))
     attendu_petit, attendu_grand = CARTE_MM
     taille_ok = (
         abs(petit - attendu_petit) <= attendu_petit * CARTE_TOLERANCE
@@ -578,7 +585,7 @@ def main():
                     # Candidate carte : trop grande pour un composant, ce
                     # qui est precisement ce qu'on attend d'une carte.
                     ok, petit, grand, part = mesure_carte(
-                        img, q.boite, clf.mm_par_px)
+                        img, q, clf.mm_par_px)
                     cartes.append((q, ok, petit, grand, part))
             ms_seg = int(1000 * (time.time() - t0))
 

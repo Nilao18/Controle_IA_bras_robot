@@ -26,7 +26,12 @@ from collections import namedtuple
 import cv2
 import numpy as np
 
-Piece = namedtuple("Piece", "boite carre aire angle valide motif")
+Piece = namedtuple("Piece", "boite carre aire angle valide motif dims")
+# dims   : (petit cote, grand cote) du rectangle ORIENTE, pixels de l'image
+#          pleine. La boite englobante droite surestime toute piece posee
+#          de travers : un rectangle de 80 x 120 incline de 12 degres y
+#          entre en 103 x 134. Pour juger d'une dimension reelle, c'est
+#          dims qu'il faut lire, jamais boite.
 # boite  : (x, y, l, h) englobant, pixels de l'image pleine
 # carre  : (x, y, cote) decoupe carree centree sur la piece, marge comprise
 # aire   : pixels de l'image pleine
@@ -176,7 +181,8 @@ def pieces(img, fond):
             continue
         x, y, l, h = cv2.boundingRect(c)
         x, y, l, h = int(x * k), int(y * k), int(l * k), int(h * k)
-        (_, _), (_, _), angle = cv2.minAreaRect(c)
+        (_, _), (rl, rh), angle = cv2.minAreaRect(c)
+        dims = tuple(sorted((float(rl) * k, float(rh) * k)))
         cote = int(max(l, h) * (1 + 2 * MARGE)) + 8
         cx, cy = x + l // 2, y + h // 2
         carre = (cx - cote // 2, cy - cote // 2, cote)
@@ -188,7 +194,8 @@ def pieces(img, fond):
             valide, motif = False, "coupee par le bord"
         else:
             valide, motif = True, ""
-        trouvees.append(Piece((x, y, l, h), carre, int(aire), float(angle), valide, motif))
+        trouvees.append(Piece((x, y, l, h), carre, int(aire), float(angle),
+                              valide, motif, dims))
     trouvees.sort(key=lambda p: (p.boite[1] // 100, p.boite[0]))
     return trouvees
 
