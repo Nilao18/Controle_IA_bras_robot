@@ -218,9 +218,11 @@ def lire(img, piece, noms=None):
     h0, h1 = int(HAUTEUR * BANDE[0]), int(HAUTEUR * BANDE[1])
     meilleur = (None, "", -1.0)
 
-    blanche = ("-c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-               "abcdefghijklmnopqrstuvwxyz0123456789-")
-
+    # Pas de tessedit_char_whitelist : avec le moteur LSTM de Tesseract 5,
+    # cette option degrade la reconnaissance et peut ne plus rien rendre du
+    # tout. Elle a fait passer un "WE-MPSB" parfaitement lu a "nom
+    # illisible". Le filtrage se fait de toute facon plus loin, par le
+    # motif et la comparaison au catalogue.
     for demi_tour in (False, True):
         vue = cv2.rotate(droite, cv2.ROTATE_180) if demi_tour else droite
         bande = texte_en_noir(vue[h0:h1, :])
@@ -229,8 +231,7 @@ def lire(img, piece, noms=None):
         # plus, et le premier suffit presque toujours.
         for psm in ("--psm 6", "--psm 11"):
             try:
-                brut = pytesseract.image_to_string(
-                    bande, config="%s %s" % (psm, blanche))
+                brut = pytesseract.image_to_string(bande, config=psm)
             except Exception:
                 return None, "", 0.0
             trouve = False
