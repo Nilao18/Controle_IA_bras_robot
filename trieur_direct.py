@@ -268,6 +268,12 @@ button:hover{background:#444}
 <span class='t'>gain</span>
 <button onclick="go('/reglage?quoi=gain&sens=-1')">&minus;</button>
 <button onclick="go('/reglage?quoi=gain&sens=1')">+</button>
+<span class='t'>seuil lum</span>
+<button onclick="go('/reglage?quoi=lum&sens=-1')">&minus;</button>
+<button onclick="go('/reglage?quoi=lum&sens=1')">+</button>
+<span class='t'>coul</span>
+<button onclick="go('/reglage?quoi=coul&sens=-1')">&minus;</button>
+<button onclick="go('/reglage?quoi=coul&sens=1')">+</button>
 <span id='e'></span>
 </div>
 <img id='v'><script>
@@ -331,6 +337,32 @@ class Page(BaseHTTPRequestHandler):
         self.wfile.write(PAGE)
 
 
+def seuils_de_la_collecte(racine):
+    """Les seuils reellement utilises pendant la collecte, s'ils sont la.
+
+    Ce sont eux qui ont decoupe les 2922 vignettes d'entrainement. Les
+    reprendre n'est pas un confort : une vignette decoupee avec d'autres
+    seuils n'a pas le meme cadrage, la piece n'y occupe pas la meme part,
+    et l'ombre y entre ou non. Le reseau recoit alors des images qui ne
+    ressemblent a rien de ce qu'il a appris.
+
+    Le reglage automatique, lui, se cale sur le bruit du plateau vide. Il
+    protege des faux positifs dus au bruit, mais il ignore l'ombre portee,
+    qui n'est pas du bruit : elle est stable, etendue, et elle franchit
+    allegrement un seuil pose trop bas.
+    """
+    chemin = os.path.join(racine, "_seuils.json")
+    try:
+        with open(chemin) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    lum, coul = d.get("lum"), d.get("coul")
+    if lum is None or coul is None:
+        return None
+    return int(lum), int(coul)
+
+
 def poser_seuils(flux, fond, n=6, marge=1.5):
     """Seuils poses sur le bruit du plateau vide, comme a la collecte."""
     dls, dabs = [], []
@@ -359,6 +391,13 @@ def main():
     p.add_argument("--groupe", default=None,
                    help=("familles proches soumises au seuil, separees par"
                          " des virgules ; remplace celles de la config"))
+    p.add_argument("--lum", type=int, default=None,
+                   help="seuil de luminance ; sinon ceux de la collecte")
+    p.add_argument("--coul", type=int, default=None,
+                   help="seuil de couleur ; sinon ceux de la collecte")
+    p.add_argument("--seuils-auto", action="store_true",
+                   help="recalcule les seuils sur le bruit du plateau vide")
+    p.add_argument("--dataset", default=os.path.expanduser("~/dataset_trieur"))
     args = p.parse_args()
 
     for chemin in (args.modele, args.config):
@@ -379,6 +418,26 @@ def main():
     print("  %d familles, entree %dx%d, seuil %.2f sur %s"
           % (len(clf.familles), clf.definition, clf.definition,
              clf.seuil_groupe, ", ".join(sorted(clf.groupe)) or "(aucun)"))
+
+    # Les seuils decoupent les vignettes : ils doivent etre ceux de la
+    # collecte, sans quoi le reseau voit des cadrages inconnus de lui.
+    auto = bool(args.seuils_auto)
+    if args.lum is not None or args.coul is not None:
+        if args.lum is not None:
+            seg.SEUIL_L = args.lum
+        if args.coul is not None:
+            seg.SEUIL_AB = args.coul
+        auto = False
+        print("Seuils imposes : lum %d, coul %d" % (seg.SEUIL_L, seg.SEUIL_AB))
+    elif not auto:
+        repris = seuils_de_la_collecte(args.dataset)
+        if repris:
+            seg.SEUIL_L, seg.SEUIL_AB = repris
+            print("Seuils repris de la collecte : lum %d, coul %d"
+                  % (seg.SEUIL_L, seg.SEUIL_AB))
+        else:
+            auto = True
+            print("Seuils de la collecte introuvables : calcul automatique.")
 
     device = args.device if args.device >= 0 else trouver_device()
     cap, obtenue = ouvrir(device, *DEFINITION)
@@ -417,17 +476,26 @@ def main():
                     time.sleep(0.1)
                     continue
                 fond = seg.preparer_fond(img)
-                poser_seuils(flux, fond)
-                _etat[0] = ("fond pris, seuils lum %d coul %d"
-                            % (seg.SEUIL_L, seg.SEUIL_AB))
+                if auto:
+                    poser_seuils(flux, fond)
+                _etat[0] = ("fond pris, seuils lum %d coul %d%s"
+                            % (seg.SEUIL_L, seg.SEUIL_AB,
+                               "" if auto else " (collecte)"))
                 print("  " + _etat[0])
 
             while _commandes:
                 quoi, sens = _commandes.pop(0)
-                pose, gain = camera.ajuster(quoi, sens)
-                _reglages["pose"], _reglages["gain"] = pose, gain
-                _etat[0] = "pose %d, gain %d" % (pose, gain)
-                flux.attendre(3, delai=1.5)
+                if quoi == "lum":
+                    seg.SEUIL_L = int(max(4, min(200, seg.SEUIL_L + 4 * sens)))
+                    _etat[0] = "seuil lum %d" % seg.SEUIL_L
+                elif quoi == "coul":
+                    seg.SEUIL_AB = int(max(2, min(120, seg.SEUIL_AB + 3 * sens)))
+                    _etat[0] = "seuil coul %d" % seg.SEUIL_AB
+                else:
+                    pose, gain = camera.ajuster(quoi, sens)
+                    _reglages["pose"], _reglages["gain"] = pose, gain
+                    _etat[0] = "pose %d, gain %d" % (pose, gain)
+                    flux.attendre(3, delai=1.5)
 
             ok, img = flux.read()
             if not ok:
