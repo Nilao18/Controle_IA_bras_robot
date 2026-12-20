@@ -55,6 +55,45 @@ try:
 except ImportError:
     fam = None
 
+try:
+    import trieur_ocr as ocr
+except ImportError:
+    ocr = None
+
+
+class LectureCartes:
+    """Lit le nom d'une carte, et evite de le relire a chaque image.
+
+    L'OCR coute bien plus cher qu'une classification, et une carte posee
+    sur le plateau ne change pas de nom entre deux images. On retient donc
+    la lecture, reutilisee tant que la carte reste au meme endroit : plus
+    de 15 mm de deplacement, et on relit.
+    """
+
+    DISTANCE_MM = 15.0
+
+    def __init__(self, mm_par_px):
+        self.mm_par_px = mm_par_px
+        self.noms = ocr.charger_noms() if ocr and ocr.DISPONIBLE else []
+        self.memoire = []            # (cx_mm, cy_mm, nom, texte, score)
+
+    @property
+    def actif(self):
+        return bool(ocr and ocr.DISPONIBLE)
+
+    def lire(self, img, piece):
+        centre = getattr(piece, "centre", None)
+        if not self.actif or not centre:
+            return None, "", 0.0
+        cx, cy = centre[0] * self.mm_par_px, centre[1] * self.mm_par_px
+        for mx, my, nom, texte, score in self.memoire:
+            if abs(mx - cx) < self.DISTANCE_MM and abs(my - cy) < self.DISTANCE_MM:
+                return nom, texte, score
+        nom, texte, score = ocr.lire(img, piece, self.noms)
+        self.memoire.append((cx, cy, nom, texte, score))
+        del self.memoire[:-8]
+        return nom, texte, score
+
 PORT = 8082                # 8080 : simulateur du bras, 8081 : cadrage
 DEFINITION = (2048, 1536)
 ATTENTE_FOND = 5.0         # secondes pour degager le plateau
@@ -522,6 +561,14 @@ def main():
     print("Pose %d (sur %d-%d), gain %d (sur %d-%d)"
           % (_reglages["pose"], camera.bornes_pose[0], camera.bornes_pose[1],
              _reglages["gain"], camera.bornes_gain[0], camera.bornes_gain[1]))
+    lecteur = LectureCartes(clf.mm_par_px)
+    if lecteur.actif:
+        print("Lecture des cartes : %d noms connus" % len(lecteur.noms))
+    else:
+        print("Lecture des cartes indisponible (pytesseract absent) :")
+        print("   sudo apt install -y tesseract-ocr")
+        print("   python3 -m pip install pytesseract")
+
     flux = Flux(cap)
     flux.attendre(8)
 
@@ -608,14 +655,25 @@ def main():
                 resultats.append((q.boite, texte, couleur, detail))
 
             for q, ok, petit, grand, part in cartes:
-                if ok:
-                    resultats.append((q.boite, "CARTE", BLEU,
-                                      "%.0f x %.0f mm, %.0f%% de rouge"
-                                      % (petit, grand, 100 * part)))
-                else:
+                if not ok:
                     resultats.append((q.boite, "trop grand", ROUGE,
                                       "%.0f x %.0f mm, %.0f%% de rouge"
                                       % (petit, grand, 100 * part)))
+                    continue
+                nom, texte, score = lecteur.lire(img, q)
+                if nom:
+                    resultats.append((q.boite, nom, BLEU,
+                                      "carte Wurth, lecture sure a %.0f%%"
+                                      % (100 * score)))
+                elif texte:
+                    # Lu, mais aucun nom du catalogue n'est assez proche :
+                    # on montre ce qui a ete lu plutot qu'un nom invente.
+                    resultats.append((q.boite, "CARTE", ORANGE,
+                                      "lu : %s (non reconnu)" % texte))
+                else:
+                    resultats.append((q.boite, "CARTE", BLEU,
+                                      "%.0f x %.0f mm, nom illisible"
+                                      % (petit, grand)))
 
             _derniere[0] = cv2.imencode(
                 ".jpg", annoter(img, resultats, ms_seg, ms_ia, _etat[0]),
