@@ -148,7 +148,7 @@ table.geo tr:last-child td{border-bottom:none}
       </dl>
       <div id="status">—</div>
       <div class="tool">
-        <label for="tL">centre des mors</label><input id="tL" type="number" value="252" step="1" min="235" max="262">
+        <label for="tL">point de prise</label><input id="tL" type="number" value="277.2" step="0.5" min="244" max="279.2">
         <span>Z en pose CAO</span>
       </div>
       <div class="tool">
@@ -217,7 +217,7 @@ var SHOULD = {x:34.88, z:100.91};       // axe Y
 var ELBOW  = {x:184.88, z:131.10};      // axe Y
 var WRIST  = {x:4.41,  z:136.00};       // axe Y
 var ROT    = {x:19.91, y:50.00};        // axe Z (rotation poignet)
-var GRASP_Z0 = 252.0;                   // centre des mors en pose CAO
+var GRASP_Z0 = 277.2;                   // TCP en pose CAO : 2 mm avant le bout des patins (Z 279.2)
 var SOL_Z = -47.0;              // la table (le boitier a grandi vers le bas)
 var TABLE_Z = 86.0;                     // dessus du couvercle (releve 22/12/2026)
 var LID = {x0:-5, x1:175, y0:-25, y1:125}; // emprise du couvercle (180 x 150)
@@ -233,7 +233,7 @@ var JOINTS = [
 ];
 function gAng(J, servo){ return J.sign * ((servo === undefined ? J.val : servo) - J.ref); }
 
-var graspZ = GRASP_Z0;   // hauteur du centre des mors en pose CAO (mm)
+var graspZ = GRASP_Z0;   // hauteur du TCP en pose CAO (mm) ; reglable par le champ tL
 var ouverture = 0;       // ecartement total des mors (mm)
 
 // ---------- decodage geometrie ----------

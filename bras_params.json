@@ -9,8 +9,8 @@
   "poignet": { "x": 4.41,   "z": 136.00 },
   "rotation":{ "x": 19.91,  "y": 50.00 },
 
-  "grasp_z": 252.0,
-  "_grasp_z_comment": "hauteur du centre des mors en pose CAO ; a remonter quand les doigts seront montes",
+  "grasp_z": 277.2,
+  "_grasp_z_comment": "Hauteur du TCP en pose CAO, sur l'axe de rotation du poignet. SEULE VARIABLE A TOUCHER pour deplacer le point de prise : tout le reste (cinematique, simulateur, portee) en decoule. Reperes mesures sur les patins TPU : bout a Z 279.2, base du doigt etroit (10 mm large, 6 mm epais) a Z 265.0, debut de la partie large a Z 244.2. 277.2 = 2 mm avant le bout : les mors pointent vers le bas en prise, donc le bout passe 2 mm SOUS le TCP et plongerait sous le plateau si la marge etait plus grande. Augmenter vers 279.2 pour serrer encore plus au bout (zero marge de calibration), diminuer pour serrer plus haut dans le doigt (utile pour un objet epais).",
 
   "plan_travail_z": 86.0,
   "_sol_z_comment": "hauteur de la TABLE dans le repere de la CAO. Elle valait 0 tant que le dessous du boitier etait a l'origine. Le boitier a ete agrandi APRES la mise en place du bras dans le repere : il descend maintenant a Z -47, et c'est lui qui posera sur la table. Plutot que de translater tout l'assemblage de +47 - geometrie, maillages, modele de collision, simulateur et toutes les poses enregistrees - on declare simplement ou est le sol.",
