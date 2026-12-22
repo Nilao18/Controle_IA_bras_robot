@@ -1816,7 +1816,11 @@ class Pince:
         self.ouverte = True
         self.bascules = 0
 
-    def __call__(self, pr, cal, r, course=40.0):
+    # course : ouverture demandee en position ouverte, en mm. Doit valoir
+    # pince.mm_ouverte de bras_params.json (43 mm releves le 22/12/2026) ;
+    # non importe depuis bras_servo, qui exige le routeur Arduino et n'est
+    # donc pas chargeable en mode sans servos.
+    def __call__(self, pr, cal, r, course=43.0):
         plage = cal["pince_ouverte"] - cal["pince_fermee"]
         if not r["pince_binaire"] or plage <= 1e-6:
             return _interp(pr, cal["pince_fermee"], cal["pince_ouverte"],

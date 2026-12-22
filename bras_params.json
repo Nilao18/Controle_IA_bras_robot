@@ -15,7 +15,10 @@
   "plan_travail_z": 85.0,
   "couvercle": { "x0": 0.0, "x1": 170.0, "y0": 0.0, "y1": 100.0, "z_boitier": 70.0 },
 
-  "pince": { "course_totale": 40.0, "direction": "Y" },
+  "pince": { "course_totale": 40.0, "direction": "Y",
+             "servo_ouverte": 20.0, "servo_fermee": 170.0,
+             "mm_ouverte": 43.0, "mm_fermee": 2.0,
+             "_mesures": "relevees sur le bras le 22/12/2026, ecartement des faces des mors. ATTENTION : a 0 degre les mors sortent de leur engrenage et la pince se demonte - ne jamais descendre sous servo_ouverte. course_totale (40 mm) est l'ancienne valeur CAO, conservee pour memoire." },
 
   "axes": [
     { "id": "base",       "nom": "Base - rotation",        "ref": 90, "sens":  1, "min": 0, "max": 180 },

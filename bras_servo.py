@@ -50,21 +50,44 @@ except ImportError as exc:  # pragma: no cover
 
 NOMS = ("base", "epaule", "coude", "inclinaison", "rotation", "pince")
 
-# Butees de la pince, relevees sur le bras le 22 decembre 2026.
+# Pince : butees et correspondance angle <-> ouverture, relevees sur le bras
+# le 22 decembre 2026 et rangees dans bras_params.json, section "pince".
 #
 # ATTENTION : 0 degre est mecaniquement atteignable, mais a cette ouverture LES
 # MORS SORTENT DE LEUR ENGRENAGE et la pince se demonte. Ne jamais l'envoyer.
-# 20 degres est l'ouverture maximale sure ; 180 la fermeture maximale. Le sens
-# est donc l'inverse de ce que supposait le code d'origine, et de ce que dit
-# encore le commentaire en tete de sketch.ino.
-PINCE_OUVERTE = 20.0
-PINCE_FERMEE = 180.0
+#
+#     20 deg  ->  43 mm   ouverture maximale sure
+#    170 deg  ->   2 mm   fermeture maximale retenue
+#
+# Le sens est l'inverse de ce que supposait le code d'origine, et de ce que dit
+# encore le commentaire en tete de sketch.ino ("0 = fermee").
+#
+# La conversion en millimetres interpole LINEAIREMENT entre ces deux points.
+# Si les mors pivotent au lieu de coulisser, la vraie loi est sinusoidale et
+# l'ecart est maximal au milieu de course : a verifier par une mesure a 95 deg.
 
-# Ouverture entre les faces des mors a PINCE_OUVERTE. La valeur de 40 mm
-# venait de la CAO et correspond a la course a fond, donc a 0 degre : elle est
-# trop grande pour la course sure. A REMESURER sur le bras, mors ecartes a
-# 20 degres, avant de se fier aux conversions en millimetres.
-COURSE_PINCE_MM = 40.0
+def _params_pince() -> dict:
+    """Mesures de la pince, lues dans bras_params.json s'il est accessible."""
+    v = {"servo_ouverte": 20.0, "servo_fermee": 170.0,
+         "mm_ouverte": 43.0, "mm_fermee": 2.0}
+    try:
+        import json
+        import os
+        chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "bras_params.json")
+        with open(chemin, encoding="utf-8") as f:
+            lu = json.load(f).get("pince", {})
+        v.update({k: float(lu[k]) for k in v if k in lu})
+    except Exception:
+        pass        # fichier absent ou illisible : on garde les valeurs ci-dessus
+    return v
+
+
+_PINCE_P = _params_pince()
+PINCE_OUVERTE = _PINCE_P["servo_ouverte"]
+PINCE_FERMEE = _PINCE_P["servo_fermee"]
+PINCE_MM_OUVERTE = _PINCE_P["mm_ouverte"]
+PINCE_MM_FERMEE = _PINCE_P["mm_fermee"]
 
 
 class BrasServo:
@@ -120,12 +143,14 @@ class BrasServo:
     def pince_mm(self, ouverture: float, timeout: float = 1.0) -> None:
         """Ouverture en mm entre les faces des mors, convertie en angle servo.
 
-        0 mm donne PINCE_FERMEE, COURSE_PINCE_MM donne PINCE_OUVERTE. Tant que
-        COURSE_PINCE_MM n'a pas ete remesure a 20 degres, cette conversion est
-        approximative - utiliser pince_deg pour les reglages fins.
+        Interpolation lineaire entre les deux points mesures : 43 mm a 20 deg,
+        2 mm a 170 deg. Une demande hors de cet intervalle est ramenee dedans -
+        la pince ne se ferme pas a 0 mm, les mors se touchent a 2 mm.
         """
-        f = max(0.0, min(1.0, ouverture / COURSE_PINCE_MM))
-        self.pince_deg(PINCE_FERMEE - (PINCE_FERMEE - PINCE_OUVERTE) * f,
+        mm = max(PINCE_MM_FERMEE, min(PINCE_MM_OUVERTE, float(ouverture)))
+        f = ((PINCE_MM_OUVERTE - mm)
+             / max(PINCE_MM_OUVERTE - PINCE_MM_FERMEE, 1e-9))
+        self.pince_deg(PINCE_OUVERTE + (PINCE_FERMEE - PINCE_OUVERTE) * f,
                        timeout=timeout)
 
     def lire(self, index: int, timeout: float = 1.0) -> float:
