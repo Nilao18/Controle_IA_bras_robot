@@ -158,6 +158,9 @@ class Collisions:
         c = q["couvercle"]
         self.boitier = (c["x0"], c["x1"], c["y0"], c["y1"], c["z_boitier"])
         self.course_pince = q["pince"]["course_totale"]
+        # Hauteur de la table. Zero tant que le dessous du boitier etait a
+        # l'origine ; -47 depuis que le boitier a ete agrandi vers le bas.
+        self.sol_z = float(q.get("sol_z", 0.0))
 
     # ---------------------------------------------------------- geometrie
 
@@ -249,15 +252,15 @@ class Collisions:
         for k in MOBILES:
             lo, hi = bp[k]
             # ni sous la table, ni dans l'emprise du boitier : rien a compter
-            if lo[2] >= 0.0 and not _chevauche(bp[k], boite_boitier):
+            if lo[2] >= self.sol_z and not _chevauche(bp[k], boite_boitier):
                 continue
             P = monde(k)
             if _np is not None:
-                sous = (P[:, 2] < 0).sum()
+                sous = (P[:, 2] < self.sol_z).sum()
                 dans = ((P[:, 0] > x0) & (P[:, 0] < x1) & (P[:, 1] > y0) &
                         (P[:, 1] < y1) & (P[:, 2] < zb)).sum()
             else:
-                sous = sum(1 for p in P if p[2] < 0)
+                sous = sum(1 for p in P if p[2] < self.sol_z)
                 dans = sum(1 for p in P if x0 < p[0] < x1 and y0 < p[1] < y1 and p[2] < zb)
             if sous >= MIN_POINTS:
                 return f"{self.pieces[k]['nom']} / table"
@@ -295,15 +298,15 @@ class Collisions:
         for k in MOBILES:
             R, t = T[k]
             lo, hi = _boite_monde(self.pieces[k]["coins_pts"], R, t)
-            if lo[2] >= 0.0 and not _chevauche((lo, hi), boite_boitier):
+            if lo[2] >= self.sol_z and not _chevauche((lo, hi), boite_boitier):
                 continue
             P = self._monde(k, T)
             if _np is not None:
-                sous = (P[:, 2] < 0).sum()
+                sous = (P[:, 2] < self.sol_z).sum()
                 dans = ((P[:, 0] > x0) & (P[:, 0] < x1) & (P[:, 1] > y0) &
                         (P[:, 1] < y1) & (P[:, 2] < zb)).sum()
             else:
-                sous = sum(1 for p in P if p[2] < 0)
+                sous = sum(1 for p in P if p[2] < self.sol_z)
                 dans = sum(1 for p in P
                            if x0 < p[0] < x1 and y0 < p[1] < y1 and p[2] < zb)
             if sous >= MIN_POINTS:

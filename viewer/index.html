@@ -218,6 +218,7 @@ var ELBOW  = {x:184.88, z:131.10};      // axe Y
 var WRIST  = {x:4.41,  z:136.00};       // axe Y
 var ROT    = {x:19.91, y:50.00};        // axe Z (rotation poignet)
 var GRASP_Z0 = 252.0;                   // centre des mors en pose CAO
+var SOL_Z = -47.0;              // la table (le boitier a grandi vers le bas)
 var TABLE_Z = 86.0;                     // dessus du couvercle (releve 22/12/2026)
 var LID = {x0:-5, x1:175, y0:-25, y1:125}; // emprise du couvercle (180 x 150)
 
@@ -277,13 +278,13 @@ var d2 = new THREE.DirectionalLight(0xffffff, 0.30); d2.position.set(-320, 260, 
 // sol + reperes
 var world = new THREE.Group(); scene.add(world);
 var grid = new THREE.GridHelper(600, 30);
-grid.rotation.x = Math.PI/2; grid.position.set(BASE.x, BASE.y, 0.1);
+grid.rotation.x = Math.PI/2; grid.position.set(BASE.x, BASE.y, SOL_Z+0.1);
 world.add(grid);
 
 var ringGrp = new THREE.Group(); world.add(ringGrp);
 function ring(r, col){
   var pts = [], i;
-  for(i=0;i<=120;i++){ var a=i/120*Math.PI*2; pts.push(new THREE.Vector3(BASE.x+r*Math.cos(a), BASE.y+r*Math.sin(a), 0.4)); }
+  for(i=0;i<=120;i++){ var a=i/120*Math.PI*2; pts.push(new THREE.Vector3(BASE.x+r*Math.cos(a), BASE.y+r*Math.sin(a), SOL_Z+0.4)); }
   var g = new THREE.BufferGeometry().setFromPoints(pts);
   return new THREE.Line(g, new THREE.LineBasicMaterial({color:col}));
 }
@@ -329,13 +330,13 @@ function axisLine(parent, px, pz, dir, col, len){
   return l;
 }
 
-// boitier support : 180 x 150, de la table au dessous du couvercle (releve 22/12/2026)
+// boitier support : 180 x 150 x 130, de la table (Z -47) au dessous du couvercle
 var boxMat = new THREE.MeshStandardMaterial({color:0x8e979d, roughness:0.9, metalness:0,
   transparent:true, opacity:0.32});
-var boitier = new THREE.Mesh(new THREE.BoxGeometry(180, 150, 83), boxMat);
-boitier.position.set(85, 50, 41.5); world.add(boitier);
+var boitier = new THREE.Mesh(new THREE.BoxGeometry(180, 150, 130), boxMat);
+boitier.position.set(85, 50, 18.0); world.add(boitier);
 var boitierEdge = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.BoxGeometry(180, 150, 83)),
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(180, 150, 130)),
   new THREE.LineBasicMaterial({color:0x6d767c}));
 boitierEdge.position.copy(boitier.position); world.add(boitierEdge);
 
@@ -715,7 +716,7 @@ var PAIRS = [["L0","L2"],["L0","L3"],["L0","L4"],["L0","L5"],["L0","L6"],["L0","
              ["L2","L3"],["L2","L4"],["L2","L5"],["L2","L6"],["L2","L7"],
              ["L3","L4"],["L3","L5"],["L3","L6"],["L3","L7"],
              ["L4","L5"],["L4","L6"],["L4","L7"]];
-var BOX_H = 83;   // boitier sous le couvercle
+var BOX_H = 130;  // boitier, de la table au dessous du couvercle
 
 var _rel = new THREE.Matrix4();
 function countInside(A, B, MA, MB, stride){
@@ -749,7 +750,7 @@ function collide(a, stride){
       var wx = e[0]*x + e[4]*y + e[8]*z  + e[12];
       var wy = e[1]*x + e[5]*y + e[9]*z  + e[13];
       var wz = e[2]*x + e[6]*y + e[10]*z + e[14];
-      if(wz < 0 && ++nt >= 2) return LINK_NAME[k] + " et la table";
+      if(wz < SOL_Z && ++nt >= 2) return LINK_NAME[k] + " et la table";
       if(wz < BOX_H && wx > LID.x0 && wx < LID.x1 && wy > LID.y0 && wy < LID.y1
          && ++nb >= 2) return LINK_NAME[k] + " et le boîtier";
     }
