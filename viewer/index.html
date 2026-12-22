@@ -1112,7 +1112,9 @@ window.SIMU = {
 </script>
 <script src="jeu.js"></script>
 
-<div id="vueCam" hidden style="position:fixed;right:14px;bottom:14px;z-index:70;
+<!-- Retour camera a GAUCHE : a droite il recouvrait le bas du panneau
+     des axes, donc les boutons (dont Fermer) etaient inaccessibles. -->
+<div id="vueCam" hidden style="position:fixed;left:14px;bottom:14px;z-index:70;
  width:330px;max-height:92vh;overflow:auto;background:rgba(14,16,22,.90);border-radius:10px;padding:9px;
  font:12px/1.45 ui-monospace,Menlo,monospace;color:#e7ecee;
  box-shadow:0 2px 14px rgba(0,0,0,.4)">
