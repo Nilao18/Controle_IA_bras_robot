@@ -49,7 +49,22 @@ except ImportError as exc:  # pragma: no cover
     ) from exc
 
 NOMS = ("base", "epaule", "coude", "inclinaison", "rotation", "pince")
-COURSE_PINCE_MM = 40.0   # ouverture totale a fond, mesuree en CAO
+
+# Butees de la pince, relevees sur le bras le 22 decembre 2026.
+#
+# ATTENTION : 0 degre est mecaniquement atteignable, mais a cette ouverture LES
+# MORS SORTENT DE LEUR ENGRENAGE et la pince se demonte. Ne jamais l'envoyer.
+# 20 degres est l'ouverture maximale sure ; 180 la fermeture maximale. Le sens
+# est donc l'inverse de ce que supposait le code d'origine, et de ce que dit
+# encore le commentaire en tete de sketch.ino.
+PINCE_OUVERTE = 20.0
+PINCE_FERMEE = 180.0
+
+# Ouverture entre les faces des mors a PINCE_OUVERTE. La valeur de 40 mm
+# venait de la CAO et correspond a la course a fond, donc a 0 degre : elle est
+# trop grande pour la course sure. A REMESURER sur le bras, mors ecartes a
+# 20 degres, avant de se fier aux conversions en millimetres.
+COURSE_PINCE_MM = 40.0
 
 
 class BrasServo:
@@ -94,12 +109,24 @@ class BrasServo:
         self.derniers = tuple(v)
 
     def pince_deg(self, angle: float, timeout: float = 1.0) -> None:
-        self.bridge.call("set_pince", float(max(0.0, min(180.0, angle))), timeout=timeout)
+        """Angle servo de la pince, borne aux butees sures.
+
+        La borne basse n'est pas 0 mais PINCE_OUVERTE : en dessous les mors
+        sortent de leur engrenage. Voir le commentaire en tete de module.
+        """
+        a = float(max(PINCE_OUVERTE, min(PINCE_FERMEE, angle)))
+        self.bridge.call("set_pince", a, timeout=timeout)
 
     def pince_mm(self, ouverture: float, timeout: float = 1.0) -> None:
-        """Ouverture en mm entre les faces des mors, convertie en angle servo."""
+        """Ouverture en mm entre les faces des mors, convertie en angle servo.
+
+        0 mm donne PINCE_FERMEE, COURSE_PINCE_MM donne PINCE_OUVERTE. Tant que
+        COURSE_PINCE_MM n'a pas ete remesure a 20 degres, cette conversion est
+        approximative - utiliser pince_deg pour les reglages fins.
+        """
         f = max(0.0, min(1.0, ouverture / COURSE_PINCE_MM))
-        self.pince_deg(180.0 * f, timeout=timeout)
+        self.pince_deg(PINCE_FERMEE - (PINCE_FERMEE - PINCE_OUVERTE) * f,
+                       timeout=timeout)
 
     def lire(self, index: int, timeout: float = 1.0) -> float:
         """Angle reellement applique par le MCU, apres rampe."""

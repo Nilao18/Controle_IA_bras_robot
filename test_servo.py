@@ -122,7 +122,12 @@ def principal(a) -> int:
         print("remarque   : %s" % remarque)
     print()
 
-    from bras_servo import BrasServo
+    from bras_servo import BrasServo, PINCE_OUVERTE, PINCE_FERMEE
+
+    # La pince se demonte en dessous de PINCE_OUVERTE : on borne ici aussi,
+    # pour que le plan affiche les angles qui seront reellement envoyes.
+    borne_bas = PINCE_OUVERTE if nom == "pince" else 0.0
+    borne_haut = PINCE_FERMEE if nom == "pince" else 180.0
 
     with BrasServo() as m:
         print("ping :", m.ping())
@@ -138,7 +143,10 @@ def principal(a) -> int:
         depart = pose[index]
         maintien = a.tenir is not None
         if maintien:
-            cible = max(0.0, min(180.0, a.tenir))
+            cible = max(borne_bas, min(borne_haut, a.tenir))
+            if cible != a.tenir:
+                print("  consigne ramenee de %.1f a %.1f deg (butee sure)"
+                      % (a.tenir, cible))
             combien = ("%.0f s" % a.maintien) if a.maintien > 0 \
                 else "jusqu'a Ctrl+C"
             print("\nmaintien prevu : %.1f -> %.1f deg, puis tenu %s"
@@ -150,8 +158,8 @@ def principal(a) -> int:
                 print("  le jumeau (incl2, J502) sera a %.1f deg"
                       % (180.0 - cible))
         else:
-            bas = max(0.0, depart - a.amplitude)
-            haut = min(180.0, depart + a.amplitude)
+            bas = max(borne_bas, depart - a.amplitude)
+            haut = min(borne_haut, depart + a.amplitude)
             print("\nbalayage prevu : %.1f -> %.1f -> %.1f deg,"
                   " %d aller-retour(s)" % (haut, bas, depart, a.cycles))
             if nom == "incl2":
