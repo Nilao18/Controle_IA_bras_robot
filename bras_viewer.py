@@ -145,6 +145,21 @@ class _Handler(SimpleHTTPRequestHandler):
     # poses font quelques centaines d'octets et doivent partir tout de suite.
     disable_nagle_algorithm = True
 
+    def end_headers(self):  # noqa: N802
+        """Force la revalidation des fichiers servis.
+
+        Sans en-tete de cache, Chrome applique son cache heuristique : il
+        garde index.html et les .js pendant des heures sans redemander. Une
+        correction poussee sur la carte restait alors invisible dans le
+        navigateur, et on croyait le depot pas a jour. `no-cache` ne desactive
+        pas le cache : il impose seulement de revalider, donc geometry.js
+        (5 Mo) repond 304 tant qu'il n'a pas change.
+        """
+        if not self.path.split("?")[0].rstrip("/").endswith(("/etat", "/reglage",
+                                                             "/quitter")):
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
+        super().end_headers()
+
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=self.racine, **kw)
 
