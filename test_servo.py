@@ -4,6 +4,7 @@
     ~/hand_env/bin/python3 test_servo.py --epaule
     ~/hand_env/bin/python3 test_servo.py --pince --amplitude 30
     ~/hand_env/bin/python3 test_servo.py --incl1 --sec     # n'active rien
+    ~/hand_env/bin/python3 test_servo.py --epaule --tenir 0    # pose du palonnier
 
 UN SEUL SERVO BRANCHE A LA FOIS, sur le connecteur de son axe. Les autres
 connecteurs restent vides : leurs rails monteront quand meme, c'est normal,
@@ -16,8 +17,20 @@ CE QUI SE PASSE, DANS L'ORDRE
  3. compte a rebours, puis EN_CMD passe a 1 : les six rails montent et le
     servo branche PART REJOINDRE sa valeur de la pose tenue. Lache le
     palonnier avant la fin du compte a rebours ;
- 4. balayage de l'axe choisi autour de cette valeur, aller-retour, lentement ;
+ 4. balayage de l'axe choisi autour de cette valeur, aller-retour, lentement -
+    ou, avec --tenir ANGLE, trajet vers cet angle puis maintien ;
  5. relachement : EN_CMD retombe, les rails se coupent.
+
+POSE DES PALONNIERS : --tenir amene l'axe a l'angle voulu et l'y tient sans
+rien demander d'autre, le temps de poser le palonnier au bon repere. Sans
+--maintien, il tient jusqu'a Ctrl+C.
+
+    ~/hand_env/bin/python3 test_servo.py --base --tenir 90
+    ~/hand_env/bin/python3 test_servo.py --incl2 --tenir 0 --maintien 60
+
+Rappel pour l'inclinaison : le firmware ecrit sur le jumeau 180 - angle. A la
+consigne 0, incl1 est a 0 et incl2 a 180 ; les deux palonniers ne peuvent donc
+pas etre poses au meme repere. Le script affiche les deux valeurs.
 
 Les tensions de rail se mesurent avec test_rails.py, servos DEBRANCHES : il
 n'y a pas moyen d'alimenter un rail sans envoyer aussi son signal, les deux
@@ -123,16 +136,30 @@ def principal(a) -> int:
             print("   %-12s %6.1f deg%s" % (n, v, marque))
 
         depart = pose[index]
-        bas = max(0.0, depart - a.amplitude)
-        haut = min(180.0, depart + a.amplitude)
-        print("\nbalayage prevu : %.1f -> %.1f -> %.1f deg, %d aller-retour(s)"
-              % (haut, bas, depart, a.cycles))
-        if nom == "incl2":
-            print("  le jumeau voit l'angle complementaire : %.1f -> %.1f deg"
-                  % (180.0 - haut, 180.0 - bas))
-        if bas == haut:
-            print("amplitude nulle apres bornage : rien a balayer.")
-            return 1
+        maintien = a.tenir is not None
+        if maintien:
+            cible = max(0.0, min(180.0, a.tenir))
+            combien = ("%.0f s" % a.maintien) if a.maintien > 0 \
+                else "jusqu'a Ctrl+C"
+            print("\nmaintien prevu : %.1f -> %.1f deg, puis tenu %s"
+                  % (depart, cible, combien))
+            if nom == "incl2":
+                print("  le jumeau voit l'angle complementaire : %.1f deg"
+                      % (180.0 - cible))
+            elif nom == "incl1":
+                print("  le jumeau (incl2, J502) sera a %.1f deg"
+                      % (180.0 - cible))
+        else:
+            bas = max(0.0, depart - a.amplitude)
+            haut = min(180.0, depart + a.amplitude)
+            print("\nbalayage prevu : %.1f -> %.1f -> %.1f deg,"
+                  " %d aller-retour(s)" % (haut, bas, depart, a.cycles))
+            if nom == "incl2":
+                print("  le jumeau voit l'angle complementaire :"
+                      " %.1f -> %.1f deg" % (180.0 - haut, 180.0 - bas))
+            if bas == haut:
+                print("amplitude nulle apres bornage : rien a balayer.")
+                return 1
 
         if a.sec:
             print("\n--sec : rien n'a ete active, aucun rail n'est monte.")
@@ -154,17 +181,35 @@ def principal(a) -> int:
                 return 1
             print("  rails actifs, pose rejointe.")
 
-            # 2. balayage de l'axe seul.
-            for k in range(a.cycles):
-                print("\r  aller-retour %d/%d " % (k + 1, a.cycles),
-                      end="", flush=True)
-                etape(m, pose, index, haut, a.duree)
+            # 2. maintien d'un angle, ou balayage de l'axe seul.
+            if maintien:
+                # au moins 30 deg/s, et jamais plus vite que --duree
+                trajet = max(a.duree, abs(cible - depart) / 30.0)
+                print("  deplacement vers %.1f deg (%.1f s)..."
+                      % (cible, trajet))
+                etape(m, pose, index, cible, trajet)
+                print("  TENU a %.1f deg -- pose le palonnier." % cible)
+                fin = time.time() + a.maintien if a.maintien > 0 else None
+                while fin is None or time.time() < fin:
+                    tenir(m, pose, PERIODE)
+                    if fin is None:
+                        print("\r  tenu, Ctrl+C pour relacher ",
+                              end="", flush=True)
+                    else:
+                        print("\r  tenu, encore %3d s "
+                              % int(fin - time.time()), end="", flush=True)
+                print()
+            else:
+                for k in range(a.cycles):
+                    print("\r  aller-retour %d/%d " % (k + 1, a.cycles),
+                          end="", flush=True)
+                    etape(m, pose, index, haut, a.duree)
+                    tenir(m, pose, a.pause)
+                    etape(m, pose, index, bas, a.duree)
+                    tenir(m, pose, a.pause)
+                print("\r  retour a la pose de depart ")
+                etape(m, pose, index, depart, a.duree)
                 tenir(m, pose, a.pause)
-                etape(m, pose, index, bas, a.duree)
-                tenir(m, pose, a.pause)
-            print("\r  retour a la pose de depart ")
-            etape(m, pose, index, depart, a.duree)
-            tenir(m, pose, a.pause)
 
             applique = m.lire_tout()
             print("\nangle applique par le MCU en fin de test : %.1f deg"
@@ -185,6 +230,11 @@ if __name__ == "__main__":
     for nom, (_, connecteur, rail, _r) in AXES.items():
         p.add_argument("--" + nom, action="store_true",
                        help="servo sur %s, rail %.1f V" % (connecteur, rail))
+    p.add_argument("--tenir", type=float, default=None, metavar="ANGLE",
+                   help="au lieu de balayer : amene l'axe a cet angle servo"
+                        " (0-180) et l'y tient, pour poser le palonnier")
+    p.add_argument("--maintien", type=float, default=0.0, metavar="SECONDES",
+                   help="duree du maintien (defaut 0 = jusqu'a Ctrl+C)")
     p.add_argument("--amplitude", type=float, default=15.0,
                    help="demi-course du balayage en degres (defaut 15)")
     p.add_argument("--cycles", type=int, default=3,
