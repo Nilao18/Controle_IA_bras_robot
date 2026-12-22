@@ -156,7 +156,7 @@ table.geo tr:last-child td{border-bottom:none}
         <input id="tOuv" type="range" min="0" max="40" step="1" value="0" style="flex:1;min-width:0;accent-color:var(--accent)">
         <span id="ouvVal" style="width:46px;text-align:right">0 mm</span>
       </div>
-      <p class="cap">Le TCP est sur l'axe de rotation du poignet, entre les deux mors. Les faces d'appui des mors occupent Z 242 à 260 en pose CAO ; 252 est le milieu. À remonter une fois les doigts montés sur les mors. L'ouverture écarte les mors symétriquement le long de Y, écart mesuré entre leurs faces.</p>
+      <p class="cap">Le TCP est sur l'axe de rotation du poignet, entre les deux mors. Les patins sont montés : leur pointe de préhension occupe Z 265 à 279,2 en pose CAO. 277,2 place le point de prise 2 mm avant le bout. L'ouverture écarte les mors symétriquement le long de Y, écart mesuré entre leurs faces.</p>
     </section>
 
     <section class="sec">
@@ -226,7 +226,7 @@ var LID = {x0:-5, x1:175, y0:-25, y1:125}; // emprise du couvercle (180 x 150)
 // a la pose CAO. sign = sens de rotation geometrique quand l'angle servo augmente.
 var JOINTS = [
   {id:"j1", nm:"Base — rotation",      col:"--j1", min:0, max:180, val:90, ref:90, sign: 1},
-  {id:"j2", nm:"Épaule",               col:"--j2", min:0, max:180, val:0,  ref:0,  sign:-1},
+  {id:"j2", nm:"Épaule",               col:"--j2", min:0, max:180, val:180, ref:180, sign: 1},
   {id:"j3", nm:"Coude",                col:"--j3", min:0, max:180, val:0, ref:0, sign: 1},
   {id:"j4", nm:"Poignet — inclinaison",col:"--j4", min:0, max:180, val:0, ref:0, sign:-1},
   {id:"j5", nm:"Poignet — rotation",   col:"--j5", min:0, max:180, val:90, ref:90, sign: 1}
@@ -716,7 +716,7 @@ var PAIRS = [["L0","L2"],["L0","L3"],["L0","L4"],["L0","L5"],["L0","L6"],["L0","
              ["L2","L3"],["L2","L4"],["L2","L5"],["L2","L6"],["L2","L7"],
              ["L3","L4"],["L3","L5"],["L3","L6"],["L3","L7"],
              ["L4","L5"],["L4","L6"],["L4","L7"]];
-var BOX_H = 130;  // boitier, de la table au dessous du couvercle
+var BOX_TOP = 83.0;  // dessous du couvercle : au-dessus, c'est le maillage L0 qui bloque
 
 var _rel = new THREE.Matrix4();
 function countInside(A, B, MA, MB, stride){
@@ -751,7 +751,8 @@ function collide(a, stride){
       var wy = e[1]*x + e[5]*y + e[9]*z  + e[13];
       var wz = e[2]*x + e[6]*y + e[10]*z + e[14];
       if(wz < SOL_Z && ++nt >= 2) return LINK_NAME[k] + " et la table";
-      if(wz < BOX_H && wx > LID.x0 && wx < LID.x1 && wy > LID.y0 && wy < LID.y1
+      if(wz < BOX_TOP && wz > SOL_Z && wx > LID.x0 && wx < LID.x1
+         && wy > LID.y0 && wy < LID.y1
          && ++nb >= 2) return LINK_NAME[k] + " et le boîtier";
     }
   }
@@ -1082,6 +1083,7 @@ try{
 // besoin, dont un crochet pour etre rappele apres chaque pose.
 window.SIMU = {
   THREE: THREE, world: world, fk: fk, qg: qg, BASE: BASE, D: D,
+  TABLE_Z: TABLE_Z, SOL_Z: SOL_Z,
   get graspZ(){ return graspZ; },
   get ouverture(){ return ouverture; },
   surPose: function(f){

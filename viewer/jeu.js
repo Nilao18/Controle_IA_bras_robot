@@ -4,12 +4,12 @@
   var S = window.SIMU;
   if (!S) { console.warn("jeu.js : window.SIMU absent"); return; }
   var THREE = S.THREE, world = S.world, fk = S.fk, qg = S.qg,
-      BASE = S.BASE, D = S.D;
+      BASE = S.BASE, D = S.D, SOL_Z = S.SOL_Z;
 
   var R_MIN = 100, R_MAX = 300;   // rayon de tirage, en mm
   var ANG = 50;                   // demi-ouverture angulaire, en degres
   var OBJ_R = 14;                 // rayon du jeton
-  var OBJ_Z = 25;                 // hauteur de son centre au-dessus de la table
+  var OBJ_Z = SOL_Z + OBJ_R;      // jeton pose sur la TABLE (Z -47) : c'est la que le bras prend
   var ZONE_R = 50;                // rayon de la zone de depose
   var PRISE = 32;                 // distance TCP-jeton acceptee pour saisir
   var FERME = 12, OUVERT = 26;    // seuils d'ouverture de pince, en mm
@@ -64,8 +64,8 @@
 
   function placer() {
     mJeton.position.set(jeton.x, jeton.y, jeton.z === undefined ? OBJ_Z : jeton.z);
-    mZone.position.set(zone.x, zone.y, 0.6);
-    mBord.position.set(zone.x, zone.y, 0.8);
+    mZone.position.set(zone.x, zone.y, SOL_Z + 0.6);
+    mBord.position.set(zone.x, zone.y, SOL_Z + 0.8);
   }
 
   function hud_() {
