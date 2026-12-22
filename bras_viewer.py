@@ -119,6 +119,12 @@ class _Etat:
 
 _etat = _Etat()
 
+# Pose par la page (bouton Fermer) et relu par la boucle de pilotage.
+# Meme principe que le trieur : on ne tue pas le processus depuis le
+# serveur, on demande l'arret et la boucle sort par son chemin normal,
+# qui remet les servos au repos et ferme la camera.
+_arret = [False]
+
 
 class _Handler(SimpleHTTPRequestHandler):
     racine = RACINE
@@ -183,8 +189,18 @@ class _Handler(SimpleHTTPRequestHandler):
         return t
 
     def do_POST(self):  # noqa: N802
-        """Pose une molette depuis la page, sans relancer le programme."""
-        if self.path.split("?")[0].rstrip("/") != "/reglage":
+        """Pose une molette, ou demande l'arret du pilotage."""
+        route = self.path.split("?")[0].rstrip("/")
+        if route == "/quitter":
+            _arret[0] = True
+            corps = b'{"arret":true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(corps)))
+            self.end_headers()
+            self.wfile.write(corps)
+            return
+        if route != "/reglage":
             self.send_error(404)
             return
         try:
@@ -217,6 +233,11 @@ def _ip_locale() -> str:
 
 class Visualiseur:
     """Sert le simulateur et publie la pose courante."""
+
+    @staticmethod
+    def arret_demande() -> bool:
+        """Vrai des que la page a demande l'arret (bouton Fermer)."""
+        return _arret[0]
 
     @staticmethod
     def publier_image(jpeg, mesures=None):

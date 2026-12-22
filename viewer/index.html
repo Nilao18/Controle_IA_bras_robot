@@ -180,6 +180,7 @@ table.geo tr:last-child td{border-bottom:none}
         <button type="button" id="bSpin" aria-pressed="false">Balayage</button>
         <button type="button" id="bFit">Recadrer</button>
         <button type="button" id="bBlock" aria-pressed="true">Butées de collision</button>
+        <button type="button" id="bQuit" hidden>Fermer</button>
       </div>
     </section>
 
@@ -1081,6 +1082,21 @@ try{
 // Le script de la page est enferme dans une fonction anonyme : rien n'en sort
 // par defaut. On publie ici les seules references dont un module ajoute a
 // besoin, dont un crochet pour etre rappele apres chaque pose.
+// Bouton Fermer : il n'a de sens que servi par la carte. Hors d'elle
+// (artifact, fichier local) /etat ne repond pas et le bouton reste cache.
+(function(){
+  var b = document.getElementById("bQuit");
+  if(!b || location.protocol === "file:") return;
+  fetch("etat").then(function(r){ if(r.ok) b.hidden = false; }).catch(function(){});
+  b.addEventListener("click", function(){
+    if(!confirm("Arreter le controle du bras ?")) return;
+    b.disabled = true; b.textContent = "Arret...";
+    fetch("quitter", {method:"POST"}).then(function(){
+      b.textContent = "Arrete";
+    }).catch(function(){ b.textContent = "Arrete"; });
+  });
+})();
+
 window.SIMU = {
   THREE: THREE, world: world, fk: fk, qg: qg, BASE: BASE, D: D,
   TABLE_Z: TABLE_Z, SOL_Z: SOL_Z,

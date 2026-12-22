@@ -2969,6 +2969,9 @@ def principal(args) -> int:
             if visu and t > prochaine_molette:
                 prochaine_molette = t + 0.3
                 relire_molettes()
+                if visu.arret_demande():
+                    print("\narret demande depuis la page")
+                    break
 
             if m is None:
                 # Pas de main dans l'image : c'est le seul moment ou la
