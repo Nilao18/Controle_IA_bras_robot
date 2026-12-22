@@ -10,7 +10,7 @@
  *
  * Methodes exposees sur le Bridge :
  *   set_angles(base, epaule, coude, inclinaison, rotation)  -> bool
- *   set_pince(ouverture)                                    -> bool
+ *   set_pince(angle)                                        -> bool
  *   rearmer()                                               -> bool
  *   en_arret()                                              -> bool
  *   prise()                                                 -> bool
@@ -19,7 +19,18 @@
  *   ping()                                                  -> String
  *
  * Les angles sont des angles servo en degres, 0 a 180. L'ordre est celui de
- * bras_params.json. La pince est aussi un angle servo : 0 = fermee.
+ * bras_params.json.
+ *
+ * LA PINCE EST AUSSI UN ANGLE SERVO, mais son sens a ete releve sur le bras
+ * le 22 decembre 2026 et c'est L'INVERSE de ce qui etait suppose ici :
+ *
+ *     20 deg -> 43 mm, ouverture maximale sure
+ *    170 deg ->  2 mm, fermeture maximale
+ *
+ * Sous 20 degres LES MORS SORTENT DE LEUR ENGRENAGE et la pince se demonte :
+ * d'ou BUTEE_MIN[IDX_PINCE] = 20, et non 0. Plus l'angle monte, plus la
+ * pince serre - c'est ce qui dicte le sens de la comparaison du capteur de
+ * prise, voir la rampe.
  *
  * L'inclinaison du poignet porte DEUX servos, le premier s'etant revele trop
  * faible. Ce n'est pas un degre de liberte de plus : c'est le meme joint, et
@@ -192,12 +203,13 @@ static const float REPRISE_FACTEUR = 0.25f;
  *            arrete de serrer.
  *
  * La regle appliquee est litteralement celle-la : tant que le contact est
- * la, la pince peut S'OUVRIR mais pas se fermer davantage. On ne figeait
- * d'abord qu'un plancher releve a l'instant du contact, ce qui avait un
- * defaut : un fil coupe des le demarrage aurait fige ce plancher sur la
- * pose de repos, pince fermee, et la protection n'aurait rien protege du
- * tout. En interdisant simplement de diminuer l'ouverture, le cas du fil
- * coupe se traite de lui-meme - la pince ne se referme jamais.
+ * la, la pince peut S'OUVRIR mais pas se fermer davantage - donc son angle
+ * peut descendre vers 20, jamais remonter vers 170. On ne figeait d'abord
+ * qu'un plafond releve a l'instant du contact, ce qui avait un defaut : un
+ * fil coupe des le demarrage aurait fige ce plafond sur la pose de repos et
+ * la protection n'aurait rien protege du tout. En interdisant simplement de
+ * resserrer, le cas du fil coupe se traite de lui-meme - la pince ne se
+ * referme jamais.
  *
  * CONSEQUENCE A CONNAITRE : un capteur mort se traduit par une pince qui
  * refuse de saisir. C'est le bon cote du repli, mais sur un outil de
@@ -230,16 +242,36 @@ static const bool MIROIR_JUMEAU = true;
 static const int TRIM_US[NB_AXES] = { 0, 0, 0, 0, 0, 0 };
 static const int TRIM_US_JUMEAU = 0;
 
-// butees materielles. Le Linux ne peut pas les depasser, meme sur bogue.
-static const float BUTEE_MIN[NB_AXES] = { 0, 0, 0, 0, 0, 0 };
-static const float BUTEE_MAX[NB_AXES] = { 180, 180, 180, 180, 180, 180 };
+/* Butees materielles. Le Linux ne peut pas les depasser, meme sur bogue.
+ * ordre : base, epaule, coude, inclinaison, rotation, pince
+ *
+ * Les cinq axes du bras balayent 0-180 sans toucher : releve du 22/12/2026,
+ * bras monte. Ce sont les COLLISIONS entre pieces qui limitent les poses, et
+ * elles sont traitees cote Linux, pas ici.
+ *
+ * La pince, elle, a de vraies butees : 20 degres d'ouverture maximale - en
+ * dessous les mors quittent leur engrenage - et 170 de fermeture.
+ */
+static const float BUTEE_MIN[NB_AXES] = { 0, 0, 0, 0, 0, 20 };
+static const float BUTEE_MAX[NB_AXES] = { 180, 180, 180, 180, 180, 170 };
 
 // calibration de la largeur d'impulsion, par servo
 static const int US_MIN[NB_AXES] = { 500, 500, 500, 500, 500, 500 };
 static const int US_MAX[NB_AXES] = { 2500, 2500, 2500, 2500, 2500, 2500 };
 
-// pose de repos = pose pliee du simulateur
-static const float REPOS[NB_AXES] = { 90, 0, 0, 0, 90, 0 };
+/* Pose de repos = pose pliee du simulateur. C'est la pose prise au demarrage
+ * du MCU, et celle vers laquelle part tout servo branche des que les rails
+ * montent : elle doit etre SURE bras monte.
+ *
+ * L'epaule vaut 180 et non 0. La convention servo de cet axe a ete relevee
+ * inversee le 22/12/2026 (bras_params.json : ref 180, sens +1) : 0 est le
+ * bras COMPLETEMENT TENDU, qui vient taper la table, et 180 le bras replie.
+ * Le 0 d'origine venait de la CAO et n'avait jamais ete confronte au bras.
+ *
+ * La pince vaut 20, son ouverture maximale sure : une pince ouverte au
+ * demarrage ne se referme sur rien.
+ */
+static const float REPOS[NB_AXES] = { 90, 180, 0, 0, 90, 20 };
 
 /* Periode de la rampe, 5 ms et non 20.
  *
@@ -493,8 +525,9 @@ bool set_angles(float base, float epaule, float coude,
   return true;
 }
 
-bool set_pince(float ouverture) {
-  cible[IDX_PINCE] = borne(IDX_PINCE, ouverture);
+/* angle servo, pas une ouverture en mm : 20 = ouverte, 170 = fermee. */
+bool set_pince(float angle) {
+  cible[IDX_PINCE] = borne(IDX_PINCE, angle);
   dernier_ordre = millis();
   attacher();
   return true;
@@ -933,9 +966,16 @@ void loop() {
      * l'ouverture diminuer : la pince s'ouvre si on le demande, elle ne
      * serre pas davantage. `cible` n'est pas modifiee, pour qu'un
      * relachement rende aussitot la consigne reelle.
+     *
+     * SENS DE LA COMPARAISON : serrer, c'est faire MONTER l'angle (20 =
+     * ouverte, 170 = fermee). On bloque donc c > courant, et non l'inverse.
+     * La version d'origine testait c < courant, ce qui etait juste tant
+     * qu'on croyait 0 = fermee : telle quelle, elle aurait laisse la pince
+     * se resserrer sans fin sur l'objet saisi tout en lui interdisant de
+     * s'ouvrir - exactement le contraire de la protection voulue.
      */
     float c = cible[i];
-    if (i == IDX_PINCE && en_prise && c < courant[i]) c = courant[i];
+    if (i == IDX_PINCE && en_prise && c > courant[i]) c = courant[i];
     const float e = c - courant[i];
 
     float vise = e / dt;                        // tout rattraper, si possible

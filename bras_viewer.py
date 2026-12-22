@@ -30,7 +30,9 @@ from urllib.parse import parse_qs, urlparse
 from typing import Optional, Sequence
 
 RACINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "viewer")
-POSE_REPOS = [90.0, 0.0, 0.0, 0.0, 90.0]
+# doit suivre REPOS[] du sketch, sans la pince. Epaule 180 = bras replie
+# (convention relevee le 22/12/2026 : ref 180, sens +1).
+POSE_REPOS = [90.0, 180.0, 0.0, 0.0, 90.0]
 
 
 class _Etat:

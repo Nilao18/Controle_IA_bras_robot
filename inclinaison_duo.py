@@ -125,7 +125,11 @@ V_MAX_INCL = 250.0          # doit suivre V_MAX[IDX_INCL] du sketch, en deg/s
 ZONE_MORTE_US = 5.0
 PASSES = 3                  # aller-retours par balayage, si rien n'est dit
 VITESSE = 40.0              # deg/s du balayage, si rien n'est dit
-REPOS = [90.0, 0.0, 0.0, 0.0, 90.0, 0.0]   # doit suivre REPOS[] du sketch
+# doit suivre REPOS[] du sketch. Releve du 22/12/2026, bras monte : epaule
+# 180 = bras replie (bras_params.json, ref 180 sens +1 ; 0 est le bras tendu),
+# pince 20 = ouverture maximale sure, sous laquelle les mors sortent de leur
+# engrenage.
+REPOS = [90.0, 180.0, 0.0, 0.0, 90.0, 20.0]
 
 
 def miroir(angle: float) -> float:
