@@ -86,6 +86,10 @@ class Bras:
         self.rot_x = p["rotation"]["x"]
         self.grasp_z = p["grasp_z"]
         self.table_z = p["plan_travail_z"]
+        # Hauteur de la table : c'est LA surface de travail, celle ou les
+        # composants sont poses. `plan_travail_z` porte mal son nom : il
+        # designe le dessus du couvercle, qui sert de garde-fou.
+        self.sol_z = float(p.get("sol_z", 0.0))
 
         self.axes = p["axes"]
 

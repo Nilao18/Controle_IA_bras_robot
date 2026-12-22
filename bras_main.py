@@ -284,7 +284,11 @@ REGLAGES = {
     "veille_paume": 1.75,
     "veille_tenu_s": 0.18,          # duree mini de chaque etat
     "veille_fenetre_s": 3.0,        # duree maxi de toute la sequence
-    "pose_repliee": (90.0, 0.0, 0.0, 0.0, 90.0),
+    # Pose de veille. L'epaule a ete relevee sur le bras le 22/12 :
+    # ref 180 / sens +, donc servo 180 = repliee et servo 0 = tendue a
+    # fond vers le bas, dans le couvercle. L'ancienne valeur (0) envoyait
+    # le bras en collision des la mise en veille.
+    "pose_repliee": (90.0, 180.0, 0.0, 0.0, 90.0),
 
     "pince_binaire": 1.0,
     "pince_seuil_bas": 0.30,        # en dessous : on ferme
@@ -1635,7 +1639,8 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
             "d_proche": d_proche, "d_loin": d_loin}
 
 
-def table_hauteur(resoudre, r_min, r_max, pas=20, marge=1.0, bavard=True):
+def table_hauteur(resoudre, r_min, r_max, pas=20, marge=1.0, bavard=True,
+                  plancher=0.0):
     """Hauteur atteignable en fonction du rayon, relevee par dichotomie.
 
     La course verticale depend fortement du rayon : pres de l'axe le bras est
@@ -1646,14 +1651,19 @@ def table_hauteur(resoudre, r_min, r_max, pas=20, marge=1.0, bavard=True):
     table = []
     for R in range(int(r_min), int(r_max) + 1, pas):
         depart = None
-        for z in (40.0, 100.0, 160.0, 20.0, 220.0, 260.0):
+        for z in (40.0, 100.0, 160.0, 20.0, 220.0, 260.0,
+                  plancher + 10.0, plancher + 40.0):
             if resoudre(R, z)[0] is not None:
                 depart = z
                 break
         if depart is None:
             continue
         bas, haut = depart, depart
-        a, b = 0.0, depart          # plus bas
+        # Plus bas : la dichotomie partait de zero, ce qui etait le niveau
+        # de la table avant que le boitier soit agrandi vers le bas. Depuis,
+        # la table est a sol_z (-47) et un plancher a zero rendait les objets
+        # poses dessus inatteignables.
+        a, b = plancher, depart
         for _ in range(9):
             m = (a + b) / 2.0
             if resoudre(R, m)[0] is not None:
@@ -1683,7 +1693,7 @@ def table_hauteur(resoudre, r_min, r_max, pas=20, marge=1.0, bavard=True):
 def bornes_hauteur(table, rayon):
     """Interpole la course verticale disponible au rayon demande."""
     if not table:
-        return 90.0, 200.0
+        return 90.0, 200.0   # repli : seulement si le releve a tout rate
     if rayon <= table[0][0]:
         return table[0][1], table[0][2]
     if rayon >= table[-1][0]:
@@ -2833,7 +2843,8 @@ def principal(args) -> int:
     # r_max en cours de route, et une table calee sur les valeurs de depart
     # figerait la course verticale des qu'on les deplace.
     table = table_hauteur(lambda R, z: resoudre(b.base[0] - R, b.base[1], z),
-                          min(r["r_min"], 80.0), max(r["r_max"], 340.0))
+                          min(r["r_min"], 80.0), max(r["r_max"], 340.0),
+                          plancher=b.sol_z)
 
     def lisseur(seuil):
         return Lisseur(seuil, r["ancre_rattrapage"],
