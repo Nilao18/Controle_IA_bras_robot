@@ -193,7 +193,7 @@ table.geo tr:last-child td{border-bottom:none}
         <tr><td>axe rotation poignet</td><td>X 19,9 · Y 50,0 (vertical)</td></tr>
         <tr><td>bras (épaule→coude)</td><td>153,0 mm</td></tr>
         <tr><td>avant-bras (coude→poignet)</td><td>180,5 mm</td></tr>
-        <tr><td>plan de travail</td><td>Z = 85 mm</td></tr>
+        <tr><td>plan de travail</td><td>Z = 86 mm</td></tr>
         <tr><td>bras en pose CAO</td><td>+11,4° / horizontale</td></tr>
         <tr><td>coude en pose CAO</td><td>replié à 12,9°</td></tr>
         <tr><td>pince, course totale</td><td>40 mm (± 20 par mors)</td></tr>
@@ -218,8 +218,8 @@ var ELBOW  = {x:184.88, z:131.10};      // axe Y
 var WRIST  = {x:4.41,  z:136.00};       // axe Y
 var ROT    = {x:19.91, y:50.00};        // axe Z (rotation poignet)
 var GRASP_Z0 = 252.0;                   // centre des mors en pose CAO
-var TABLE_Z = 85.0;                     // dessus du couvercle
-var LID = {x0:0, x1:170, y0:0, y1:100}; // emprise du couvercle
+var TABLE_Z = 86.0;                     // dessus du couvercle (releve 22/12/2026)
+var LID = {x0:-5, x1:175, y0:-25, y1:125}; // emprise du couvercle (180 x 150)
 
 // val / min / max / ref sont des ANGLES SERVO (0-180). ref = angle servo correspondant
 // a la pose CAO. sign = sens de rotation geometrique quand l'angle servo augmente.
@@ -329,13 +329,13 @@ function axisLine(parent, px, pz, dir, col, len){
   return l;
 }
 
-// boitier support (non modelise en CAO : volume 170 x 100 x 70 sous le couvercle)
+// boitier support : 180 x 150, de la table au dessous du couvercle (releve 22/12/2026)
 var boxMat = new THREE.MeshStandardMaterial({color:0x8e979d, roughness:0.9, metalness:0,
   transparent:true, opacity:0.32});
-var boitier = new THREE.Mesh(new THREE.BoxGeometry(170, 100, 70), boxMat);
-boitier.position.set(85, 50, 35); world.add(boitier);
+var boitier = new THREE.Mesh(new THREE.BoxGeometry(180, 150, 83), boxMat);
+boitier.position.set(85, 50, 41.5); world.add(boitier);
 var boitierEdge = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.BoxGeometry(170, 100, 70)),
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(180, 150, 83)),
   new THREE.LineBasicMaterial({color:0x6d767c}));
 boitierEdge.position.copy(boitier.position); world.add(boitierEdge);
 
@@ -715,7 +715,7 @@ var PAIRS = [["L0","L2"],["L0","L3"],["L0","L4"],["L0","L5"],["L0","L6"],["L0","
              ["L2","L3"],["L2","L4"],["L2","L5"],["L2","L6"],["L2","L7"],
              ["L3","L4"],["L3","L5"],["L3","L6"],["L3","L7"],
              ["L4","L5"],["L4","L6"],["L4","L7"]];
-var BOX_H = 70;   // boitier sous le couvercle
+var BOX_H = 83;   // boitier sous le couvercle
 
 var _rel = new THREE.Matrix4();
 function countInside(A, B, MA, MB, stride){

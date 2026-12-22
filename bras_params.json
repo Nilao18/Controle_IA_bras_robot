@@ -12,8 +12,9 @@
   "grasp_z": 252.0,
   "_grasp_z_comment": "hauteur du centre des mors en pose CAO ; a remonter quand les doigts seront montes",
 
-  "plan_travail_z": 85.0,
-  "couvercle": { "x0": 0.0, "x1": 170.0, "y0": 0.0, "y1": 100.0, "z_boitier": 70.0 },
+  "plan_travail_z": 86.0,
+  "_couvercle_comment": "emprise du boitier, releve le 22/12/2026 sur le STEP de l'assemblage : le couvercle a grandi de 170x100 a 180x150. z_boitier doit valoir le BAS du couvercle maille (piece L0 de bras_collision.json) : en dessous c'est ce pave qui bloque, au-dessus c'est le maillage, et ensemble ils ne laissent pas de trou.",
+  "couvercle": { "x0": -5.0, "x1": 175.0, "y0": -25.0, "y1": 125.0, "z_boitier": 41.0 },
 
   "pince": { "course_totale": 40.0, "direction": "Y",
              "servo_ouverte": 20.0, "servo_fermee": 170.0,
