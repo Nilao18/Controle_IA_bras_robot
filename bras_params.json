@@ -19,7 +19,7 @@
 
   "axes": [
     { "id": "base",       "nom": "Base - rotation",        "ref": 90, "sens":  1, "min": 0, "max": 180 },
-    { "id": "epaule",     "nom": "Epaule",                 "ref":  0, "sens": -1, "min": 0, "max": 180 },
+    { "id": "epaule",     "nom": "Epaule",                 "ref": 180, "sens":  1, "min": 0, "max": 180 },
     { "id": "coude",      "nom": "Coude",                  "ref":  0, "sens":  1, "min": 0, "max": 180 },
     { "id": "inclinaison","nom": "Poignet - inclinaison",  "ref":  0, "sens": -1, "min": 0, "max": 180 },
     { "id": "rotation",   "nom": "Poignet - rotation",     "ref": 90, "sens":  1, "min": 0, "max": 180 }
