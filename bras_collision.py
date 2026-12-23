@@ -158,6 +158,7 @@ class Collisions:
         c = q["couvercle"]
         self.boitier = (c["x0"], c["x1"], c["y0"], c["y1"], c["z_boitier"])
         self.course_pince = q["pince"]["course_totale"]
+        self.grasp_z = float(q.get("grasp_z", 252.0))
         # Hauteur de la table. Zero tant que le dessous du boitier etait a
         # l'origine ; -47 depuis que le boitier a ete agrandi vers le bas.
         self.sol_z = float(q.get("sol_z", 0.0))
@@ -219,6 +220,41 @@ class Collisions:
 
     # ------------------------------------------------------------ controle
 
+    # Sphere de garde autour du point de prise : aucune piece du BRAS n'a
+    # le droit d'en approcher. Elle ne s'applique ni au sol ni au plateau
+    # -- la pince doit pouvoir descendre y prendre un composant -- ni aux
+    # pieces de la pince elle-meme, qui l'entourent par construction.
+    RAYON_GARDE = 50.0          # 5 cm
+    GARDE_CONTRE = ("L0", "L1", "L2", "L3", "L4")
+
+    def garde_pince(self, T) -> Optional[str]:
+        """Nom de la piece du bras qui entre dans la sphere, ou None."""
+        if self.RAYON_GARDE <= 0:
+            return None
+        if _np is None:
+            return None
+        R, t = T["L5"]
+        # Le point de prise, exprime dans le repere du bati de pince : il
+        # est sur l'axe de rotation du poignet, a la hauteur grasp_z.
+        local = _np.asarray([self.rot[0], self.rot[1], self.grasp_z])
+        centre = _np.asarray(t) + _np.asarray(R) @ local
+        r2 = self.RAYON_GARDE * self.RAYON_GARDE
+        for k in self.GARDE_CONTRE:
+            lo, hi = _boite_monde(self.pieces[k]["coins_pts"], *T[k])
+            # la boite doit d'abord approcher la sphere
+            d = 0.0
+            for i in range(3):
+                if centre[i] < lo[i]:
+                    d += (lo[i] - centre[i]) ** 2
+                elif centre[i] > hi[i]:
+                    d += (centre[i] - hi[i]) ** 2
+            if d > r2:
+                continue
+            P = self._monde(k, T)
+            if ((P - centre) ** 2).sum(axis=1).min() < r2:
+                return self.pieces[k]["nom"]
+        return None
+
     def verifier_angles(self, angles: Sequence[float], ouverture: float = 0.0) -> Optional[str]:
         """Angles geometriques. Rend None si la pose est saine, sinon le contact."""
         T = self._reperes(angles, ouverture)
@@ -236,6 +272,11 @@ class Collisions:
             if k not in W:
                 W[k] = self._monde(k, T)
             return W[k]
+
+        proche = self.garde_pince(T)
+        if proche:
+            return "%s a moins de %.0f cm de la pince" % (proche,
+                                                          self.RAYON_GARDE / 10)
 
         self.paires_vues = 0
         for a, b in PAIRES:
