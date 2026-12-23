@@ -281,6 +281,19 @@ REGLAGES = {
     "veille_paume": 1.75,
     "veille_tenu_s": 0.18,          # duree mini de chaque etat
     "veille_fenetre_s": 3.0,        # duree maxi de toute la sequence
+
+    # Fenetre du double clic de poing. Un clic fige le bras, deux le
+    # replient. Le premier clic fige TOUT DE SUITE, sans attendre de voir si
+    # un second arrive : figer est sans consequence, et attendre aurait
+    # rendu le geste mou. Le second clic leve le gel et replie.
+    "clic_double_s": 0.70,
+
+    # Temps laisse a la pince pour atteindre sa butee de fermeture. On ne
+    # lit pas la position reelle du servo : on sait seulement ce qu'on lui a
+    # demande. A 480 deg/s la course complete (150 deg servo) prend 0,31 s ;
+    # on arrondit au-dessus pour que le bras ne reparte jamais avant que les
+    # mors aient serre.
+    "pince_fermeture_s": 0.45,
     # Pose de veille. L'epaule a ete relevee sur le bras le 22/12 :
     # ref 180 / sens +, donc servo 180 = repliee et servo 0 = tendue a
     # fond vers le bas, dans le couvercle. L'ancienne valeur (0) envoyait
@@ -1721,6 +1734,57 @@ class Veille:
         return False
 
 
+class Clic:
+    """Compte les fermetures de poing : une fige le bras, deux le replient.
+
+    Pourquoi un clic et pas un poing tenu. La pince est commandee par
+    l'ecart pouce-index, pas par le poing : les deux gestes sont distincts
+    et peuvent se suivre. Un poing FERME PUIS ROUVERT est un evenement net,
+    daté, qu'on peut compter ; un poing tenu se confondrait avec une main au
+    repos.
+
+    Le premier clic agit immediatement. On ne retarde pas son effet de la
+    duree du double clic : figer le bras ne coute rien et se defait, alors
+    qu'un geste qui repond 0,7 s plus tard ne se pilote pas.
+    """
+
+    def __init__(self):
+        self.etat = None        # "poing" ou "ouvert"
+        self.depuis = 0.0       # depuis quand cet etat est tenu
+        self.valide = False     # le poing courant a ete tenu assez longtemps
+        # -1e9 et non 0 : avec 0, tout clic survenant dans les premieres
+        # secondes du programme serait pris pour le second d'un double.
+        self.dernier_clic = -1e9
+        self.clics = 0
+
+    def __call__(self, etendue, t, r):
+        """Rend "fige", "repos", ou None. Un seul evenement par appel."""
+        if etendue is None:
+            return None
+        if etendue < r["veille_poing"]:
+            etat = "poing"
+        elif etendue > r["veille_paume"]:
+            etat = "ouvert"
+        else:
+            return None                      # zone neutre : rien ne progresse
+        if etat != self.etat:
+            self.etat, self.depuis, = etat, t
+            if etat == "poing":
+                self.valide = False
+            elif self.valide:
+                # poing tenu assez longtemps PUIS rouvert : c'est un clic
+                self.valide = False
+                if t - self.dernier_clic <= r["clic_double_s"]:
+                    self.dernier_clic, self.clics = -1e9, 0
+                    return "repos"
+                self.dernier_clic, self.clics = t, self.clics + 1
+                return "fige"
+            return None
+        if etat == "poing" and t - self.depuis >= r["veille_tenu_s"]:
+            self.valide = True
+        return None
+
+
 class Pince:
     """Ouvert ou ferme, avec hysteresis. Pas de position intermediaire.
 
@@ -2946,6 +3010,10 @@ def principal(args) -> int:
     envoyes = None
     bornes_axes = [(ax["min"], ax["max"]) for ax in b.axes[:5]]
     veille = Veille()       # mise en veille par geste
+    clic = Clic()           # poing clique : une fois fige, deux fois replie
+    fige = False            # bras immobilise, pince toujours pilotable
+    pose_figee = None       # (x, y, z) tenus pendant le gel
+    ferme_depuis = None     # debut de la fermeture de pince en cours
     vitesses = [0.0] * 5    # etat de la rampe, en degres par seconde
     sortie = None           # derniere pose publiee
     sure = None             # derniere pose publiee sans collision
@@ -3029,9 +3097,28 @@ def principal(args) -> int:
             derniere_main = t
             t_cmd = time.time()
 
-            if veille(m.get("etendue"), t, r):
-                print("  veille : %s" % ("ACTIVEE, bras replie" if veille.active
-                                         else "levee, reprise du pilotage"))
+            geste = clic(m.get("etendue"), t, r)
+            if geste == "repos":
+                veille.active = not veille.active
+                fige, pose_figee = False, None
+                print("  double clic : %s" % ("bras replie" if veille.active
+                                              else "reprise du pilotage"))
+            elif geste == "fige":
+                if veille.active:
+                    veille.active = False    # un clic reveille aussi
+                    fige, pose_figee = False, None
+                    print("  clic : reprise du pilotage")
+                elif fige:
+                    fige, pose_figee = False, None
+                    print("  clic : bras rendu au pilotage")
+                else:
+                    fige, pose_figee = True, None
+                    # Si la pince est deja fermee, sa fermeture est derriere
+                    # nous : elle ne doit pas lever le gel qu'on vient de
+                    # poser. Il faudra rouvrir puis refermer, ou recliquer.
+                    if ferme_depuis is not None:
+                        ferme_depuis = -1.0
+                    print("  clic : bras fige, pince toujours pilotable")
             if veille.active:
                 # Repliee et sourde : on ne suit plus la main, mais la boucle
                 # continue de tourner - il faut bien voir le geste de reveil.
@@ -3090,6 +3177,32 @@ def principal(args) -> int:
 
             x = b.base[0] - av
             y = b.base[1] - lat
+
+            # Gel du bras. Deux causes : le clic de poing, et la fermeture
+            # de pince. La seconde est automatique parce que c'est elle qui
+            # genait : la pince met le temps de sa course a se fermer, et
+            # pendant ce temps la main continue de bouger - les mors se
+            # fermaient a cote de la piece. On immobilise donc le bras des
+            # que la fermeture est commandee, et on ne le rend qu'une fois
+            # les mors arrives en butee. La pince, elle, n'est jamais gelee.
+            if co <= 0.5:          # ouverture commandee nulle = pince fermee
+                if ferme_depuis is None:
+                    ferme_depuis = t
+                    if not fige:
+                        fige, pose_figee = True, None
+                        print("  pince : fermeture, bras fige")
+                elif (fige and ferme_depuis >= 0.0
+                      and t - ferme_depuis >= r["pince_fermeture_s"]):
+                    fige, pose_figee = False, None
+                    ferme_depuis = -1.0      # ferme, mais le gel est leve
+                    print("  pince fermee : bras rendu au pilotage")
+            elif ferme_depuis is not None:
+                ferme_depuis = None          # la pince s'est rouverte
+
+            if fige:
+                if pose_figee is None:
+                    pose_figee = (x, y, cz)
+                x, y, cz = pose_figee
 
             t_ik = time.time()
             sol, ecart = resoudre(x, y, cz)
@@ -3207,6 +3320,9 @@ def principal(args) -> int:
                                     "R_mm": round(cr), "Z_mm": round(cz),
                                     "base_deg": round(cb, 1),
                                     "pince_mm": round(co),
+                                    "bras": ("FIGE" if fige else
+                                             ("repli" if veille.active
+                                              else "pilote")),
                                     "cos": round(main.cos_t or 0, 2),
                                     "images_s": round(n / max(t - t0, 1e-3), 1),
                                     "main_pct": round(100 * n_main / max(n, 1))},
