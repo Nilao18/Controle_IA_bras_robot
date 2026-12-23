@@ -219,7 +219,10 @@ REGLAGES = {
     # exactement le reglage trouve a la main.
     "lissage_ms": 60.0,
 
-    "x_min": 0.20, "x_max": 0.80,
+    # Plage de l'image reellement utilisee lateralement. A 0,20-0,80 toute
+    # l'amplitude du bras tenait dans les 60 % centraux : le pilotage
+    # paraissait trop sensible et les bords de l'image ne servaient a rien.
+    "x_min": 0.06, "x_max": 0.94,
     # pleine hauteur d'image : toute la course verticale du bras tient entre
     # le haut et le bas de l'image, sans etape de calibration.
     # La pince doit atteindre la table AVANT que le poignet ne sorte du cadre.
@@ -1441,6 +1444,14 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
     """
     attente = REGLAGES["calibration_placement_s"]
     duree = REGLAGES["calibration_mesure_s"]
+    # Course de profondeur minimale acceptee, EN METRES. Cette variable
+    # valait `calibration_mini_s`, un delai en secondes : 1,2. Comparee a une
+    # course reelle de l'ordre de 0,30 m, la condition etait donc toujours
+    # vraie, et toute calibration repartait avec une plage de +/- 1,2 m
+    # autour du milieu - d_proche negatif compris. D'ou une profondeur sans
+    # rapport avec les deux poses mesurees, et le message "la profondeur sera
+    # approximative" a chaque fois.
+    mini = REGLAGES["course_mini_m"]
     print("\ncalibration, quatre temps")
     print("place-toi, la mesure part au bout de %.0f s.\n" % attente)
 
