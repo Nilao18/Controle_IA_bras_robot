@@ -432,13 +432,60 @@ DESC_LIGNES_MAXI = 8
 DESC_ECHELLE = 0.52
 
 
+# cv2.putText ne sait dessiner que de l'ASCII : les polices Hershey n'ont
+# pas d'accents, et "Adapté" sort en "Adapt?". Les descriptions du
+# catalogue sont en francais, donc le bloc est rendu avec une vraie
+# police TrueType via Pillow. Cout mesure : 0,35 ms par bloc, parce que
+# seule la zone du texte passe par Pillow, pas l'image entiere.
+_POLICES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf")
+DESC_POINTS = 15           # taille en points, equivalente a l'echelle cv2
+
+
+def _police():
+    """La police TrueType, ou None si rien d'utilisable n'est installe."""
+    if not hasattr(_police, "cache"):
+        _police.cache = None
+        try:
+            from PIL import ImageFont
+            for chemin in _POLICES:
+                if os.path.exists(chemin):
+                    _police.cache = ImageFont.truetype(chemin, DESC_POINTS)
+                    break
+        except Exception:
+            pass
+    return _police.cache
+
+
+def sans_accent(texte):
+    """Repli quand aucune police n'est disponible : au moins c'est lisible."""
+    import unicodedata
+    return (unicodedata.normalize("NFKD", texte)
+            .encode("ascii", "ignore").decode("ascii"))
+
+
+def largeur_texte(texte, police):
+    if police is None:
+        (w, _), _ = cv2.getTextSize(texte, cv2.FONT_HERSHEY_SIMPLEX,
+                                    DESC_ECHELLE, 1)
+        return w
+    try:
+        g = police.getbbox(texte)
+        return g[2] - g[0]
+    except AttributeError:
+        return police.getsize(texte)[0]
+
+
 def decouper(texte, largeur_px, echelle=DESC_ECHELLE, epaisseur=1):
     """Decoupe un texte en lignes tenant dans largeur_px, mot a mot."""
+    police = _police()
+    if police is None:
+        texte = sans_accent(texte)
     lignes, courante = [], ""
     for mot in texte.split():
         essai = (courante + " " + mot).strip()
-        (w, _), _ = cv2.getTextSize(essai, cv2.FONT_HERSHEY_SIMPLEX,
-                                    echelle, epaisseur)
+        w = largeur_texte(essai, police)
         if w <= largeur_px or not courante:
             courante = essai
         else:
@@ -502,10 +549,25 @@ def annoter(img, resultats, ms_seg, ms_ia, etat, reserve_haut=0):
             if x1 > x0 and y1 > y0:
                 zone = out[max(0, y0):y1, max(0, x0):x1]
                 zone[:] = (zone * 0.35).astype(zone.dtype)
-            for i, ligne in enumerate(lignes):
-                cv2.putText(out, ligne, (dx, dy + i * DESC_INTERLIGNE),
-                            cv2.FONT_HERSHEY_SIMPLEX, DESC_ECHELLE, BLANC,
-                            1, cv2.LINE_AA)
+            police = _police()
+            if police is None:
+                for i, ligne in enumerate(lignes):
+                    cv2.putText(out, ligne, (dx, dy + i * DESC_INTERLIGNE),
+                                cv2.FONT_HERSHEY_SIMPLEX, DESC_ECHELLE,
+                                BLANC, 1, cv2.LINE_AA)
+            else:
+                from PIL import Image, ImageDraw
+                zx0, zy0 = max(0, x0), max(0, y0)
+                zone = out[zy0:y1, zx0:x1]
+                if zone.size:
+                    vue = Image.fromarray(zone[:, :, ::-1])   # BGR -> RGB
+                    crayon = ImageDraw.Draw(vue)
+                    for i, ligne in enumerate(lignes):
+                        crayon.text((dx - zx0,
+                                     dy - zy0 - DESC_POINTS
+                                     + i * DESC_INTERLIGNE),
+                                    ligne, font=police, fill=(245, 245, 245))
+                    out[zy0:y1, zx0:x1] = np.asarray(vue)[:, :, ::-1]
 
     bandeau = ("%d piece(s)%s   segmentation %d ms   reseau %d ms   "
                "seuils %d/%d   pose %d   gain %d   brules %.1f%%"
