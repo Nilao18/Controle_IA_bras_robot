@@ -2864,6 +2864,19 @@ def principal(args) -> int:
         # Meme bridage que le pilotage aux curseurs : la rampe du MCU est
         # le seul frein commun aux deux modes, et on ne veut pas d'un
         # premier geste a pleine vitesse.
+        # Le firmware garde son etat d'un lancement a l'autre : un arret
+        # non leve laisserait le bras inerte, bandeau rouge a l'appui,
+        # sans que le bouton soit enfonce.
+        if moteurs.en_arret():
+            print("firmware en ARRET au demarrage, rearmement...")
+            for _ in range(8):
+                if moteurs.rearmer():
+                    print("  rearme.")
+                    break
+                time.sleep(0.25)
+            else:
+                print("REARMEMENT REFUSE : bouton enfonce, ou D7 coupe ?")
+                return 1
         print("vitesse bridee a %.0f %%"
               % (100 * moteurs.vitesse(args.vitesse)))
     else:

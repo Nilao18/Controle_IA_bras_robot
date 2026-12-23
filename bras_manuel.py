@@ -41,6 +41,31 @@ PERIODE = 0.03          # 33 poses par seconde au plus
 RAFRAICHIR = 0.5
 
 
+def rearmer_au_demarrage(servo, vitesse):
+    """Leve un arret residuel avant de commencer. Vrai si le bras est arme.
+
+    Le firmware garde son etat d'un programme a l'autre : un arret non
+    leve rend le bras inerte au lancement suivant, bandeau rouge a
+    l'appui, alors que le bouton n'est pas enfonce. test_servo.py le
+    faisait deja, les deux pilotages non.
+    """
+    try:
+        if not servo.en_arret():
+            return True
+    except Exception as e:
+        print("etat d'arret illisible : %s" % e)
+        return True
+    print("firmware en ARRET au demarrage, rearmement...")
+    for _ in range(8):
+        if servo.rearmer():
+            print("  rearme.")
+            servo.vitesse(vitesse)
+            return True
+        time.sleep(0.25)
+    print("REARMEMENT REFUSE : le bouton est-il enfonce, ou D7 coupe ?")
+    return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=8080)
@@ -66,6 +91,8 @@ def main() -> int:
             print("  - sinon, --sans-servos pour repeter a vide")
             return 1
 
+    if servo and not rearmer_au_demarrage(servo, a.vitesse):
+        return 1
     if servo:
         f = servo.vitesse(a.vitesse)
         print("vitesse bridee a %.0f %% de la rampe du firmware" % (100 * f))
