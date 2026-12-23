@@ -172,22 +172,9 @@ REGLAGES = {
     # gain devient tel que le bruit sature les butees de rayon : c'est ce qui
     # rendait le bras inutilisable quand la calibration ratait.
     "course_mini_m": 0.15,
-    # temps de placement avant chaque mesure de calibration. Trois secondes
-    # ne suffisaient pas pour se mettre en position.
-    # La calibration n'attend plus une duree fixe : elle enchaine des que la
-    # main est posee et immobile. `placement` n'est plus qu'un filet de
-    # securite, `mini` le temps laisse pour lire la consigne et changer de
-    # pose, `stable` la duree d'immobilite exigee.
-    # Seuils d'immobilite de la main. Ils etaient en dur dans la boucle.
-    # Les trois doivent etre tenus en meme temps pendant `stable` secondes :
-    # derive de la taille apparente, derive de la position, et etendue (qui
-    # attrape un tremblement regulier, lequel annule la derive).
-    "calib_derive_travee": 0.020,
-    "calib_derive_xy": 0.0060,
-    "calib_etendue": 0.080,
-    "calibration_placement_s": 6.0,
-    "calibration_mini_s": 1.2,
-    "calibration_stable_s": 0.5,
+    # temps de placement avant chaque mesure de calibration : une attente
+    # fixe, annoncee et decomptee a l'ecran comme en console.
+    "calibration_placement_s": 5.0,
     "calibration_mesure_s": 1.5,
 
     # garde-fou anti-saut : vitesse maximale credible d'une main. A 7 images par
@@ -1453,133 +1440,41 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
     puis les deux bouts de la course en profondeur.
     """
     attente = REGLAGES["calibration_placement_s"]
-    mini = REGLAGES["calibration_mini_s"]
-    stable = REGLAGES["calibration_stable_s"]
     duree = REGLAGES["calibration_mesure_s"]
     print("\ncalibration, quatre temps")
-    print("place-toi, la mesure part des que ta main est immobile.\n")
+    print("place-toi, la mesure part au bout de %.0f s.\n" % attente)
 
     courante = [""]                     # consigne en cours, pour le panneau
 
     def etape(n, consigne, detail):
-        """Attend que la main soit posee ET immobile, puis enchaine.
+        """Attente fixe avant chaque mesure, avec decompte.
 
-        Avant : six secondes fixes a chaque pose, parce qu'il n'y avait aucun
-        moyen de savoir si la personne etait prete - quatre poses, trente-six
-        secondes, l'essentiel passe a attendre pour rien. On observe
-        maintenant directement ce qu'on attendait : la travee de la paume, la
-        position de la main et l'ecart de pince cessent de varier.
-
-        Le delai minimal laisse le temps de lire la consigne et de CHANGER de
-        pose : sans lui, la pose precedente etant deja stable, l'etape
-        suivante se declencherait avant qu'on ait bouge.
+        La detection d'immobilite a ete retiree : elle imposait de tenir la
+        main parfaitement fixe pendant une demi-seconde sur trois criteres a
+        la fois, et quand elle n'y arrivait pas elle mesurait quand meme en
+        noyant la console de chiffres. Une attente annoncee, qu'on voit
+        descendre, se gere sans rien deviner.
         """
         courante[0] = "%d/4  %s" % (n, consigne)
         print(" %s" % courante[0])
         print("      %s" % detail)
-        debut, fin = time.time(), time.time() + attente
-        fenetre, prochaine, prete = [], 0.0, False
-        # On retient le MEILLEUR moment de la phase. Sans cela, un echec ne
-        # dit pas de combien on a manque, ni lequel des trois criteres a
-        # bloque : on en est reduit a deviner, et a regler au hasard.
-        minima, prochain_bilan = [9e9, 9e9, 9e9], 0.0
-        perdues, vues = 0, 0
-        while time.time() < fin:
-            m = main.lire()
+        fin = time.time() + attente
+        prochaine, affiche = 0.0, None
+        while True:
             t = time.time()
+            if t >= fin:
+                break
+            main.lire()                  # garder le flux camera vivant
             if t > prochaine:
                 prochaine = t + 0.2
                 _publier_calibration(visu, main, courante[0], fin - t,
-                                     "immobilise la main" if not prete else None,
                                      ecran=ecran)
-            if m is None or not main.travee_a:
-                if fenetre:
-                    perdues += 1    # la fenetre etait en train de se remplir
-                fenetre = []                     # main perdue : on repart
-                time.sleep(0.01)
-                continue
-            vues += 1
-            fenetre.append((t, main.travee_a, m["x"], m["y"], m["pince"]))
-            # La marge est indispensable, pas cosmetique. Sans elle on
-            # filtrait a `age <= stable` puis on exigeait `age >= stable`
-            # juste apres : les deux ne sont vrais ensemble que si l'age
-            # vaut EXACTEMENT stable, donc jamais en flottants. Le bloc de
-            # calcul n'etait jamais atteint et les quatre poses sortaient
-            # toujours par le filet, quelle que soit l'immobilite de la main.
-            fenetre = [e for e in fenetre if t - e[0] <= stable * 1.3]
-            if t - debut < mini or len(fenetre) < 5 or t - fenetre[0][0] < stable:
-                time.sleep(0.01)
-                continue
-            # On compare les deux moities de la fenetre plutot que son
-            # etendue. L'etendue confond le bruit et une derive lente : une
-            # main qui recule encore de 12 % par seconde passait pour
-            # immobile, et la pose 4 se mesurait avant d'etre atteinte. La
-            # difference des moyennes, elle, annule le bruit et ne voit que
-            # le deplacement reel.
-            col = list(zip(*fenetre))
-            moitie = len(fenetre) // 2
-
-            def derive(c, relatif):
-                a1 = sum(c[:moitie]) / moitie
-                a2 = sum(c[moitie:]) / (len(c) - moitie)
-                return abs(a2 - a1) / (max(abs((a1 + a2) / 2), 1e-6)
-                                       if relatif else 1.0)
-
-            # La difference des moyennes s'annule sur une oscillation : une
-            # main qui tremble regulierement passerait pour immobile. On y
-            # ajoute donc une borne d'etendue, assez large pour laisser
-            # passer le bruit de detection (~4 %) et assez serree pour
-            # rejeter un tremblement (~10 %).
-            etendue = max((max(c) - min(c)) / max(abs(sum(c) / len(c)), 1e-6)
-                          for c in (col[1], col[4]))
-            d_travee = max(derive(col[1], True), derive(col[4], True))
-            d_xy = max(derive(col[2], False), derive(col[3], False))
-            mesures = (d_travee, d_xy, etendue)
-            seuils = (REGLAGES["calib_derive_travee"],
-                      REGLAGES["calib_derive_xy"],
-                      REGLAGES["calib_etendue"])
-            minima = [min(a, b) for a, b in zip(minima, mesures)]
-            if t > prochain_bilan:
-                prochain_bilan = t + 0.5
-                print("      travee %.3f/%.3f   xy %.4f/%.4f   etendue %.3f/%.3f"
-                      % (d_travee, seuils[0], d_xy, seuils[1],
-                         etendue, seuils[2]), flush=True)
-            if all(m < s_ for m, s_ in zip(mesures, seuils)):
-                prete = True
-                break
+            reste = int(fin - t) + 1
+            if reste != affiche:
+                affiche = reste
+                print("      %d" % reste, flush=True)
             time.sleep(0.01)
-        if prete:
-            print("   main stable apres %.1f s -- mesure --" % (time.time() - debut),
-                  flush=True)
-        else:
-            noms = ("travee", "xy", "etendue")
-            seuils = (REGLAGES["calib_derive_travee"],
-                      REGLAGES["calib_derive_xy"],
-                      REGLAGES["calib_etendue"])
-            # lequel a bloque, et de combien : le rapport au seuil dit
-            # directement de quel facteur il faudrait le desserrer
-            detail = "  ".join(
-                "%s %.4f (%.1fx le seuil)" % (n, m, m / s_)
-                for n, m, s_ in zip(noms, minima, seuils) if m < 8e9)
-            print("   main instable, on mesure quand meme -- mesure --",
-                  flush=True)
-            if detail:
-                print("      au mieux : %s" % detail, flush=True)
-            else:
-                # Cas qui echappait au diagnostic : le critere n'a pas
-                # echoue, il n'a JAMAIS ETE CALCULE. La fenetre repart a
-                # zero a chaque image ou la main est perdue, donc elle
-                # n'atteint jamais les %.1f s exigees. Ce n'est pas un
-                # probleme de seuil mais de detection - le plus souvent un
-                # manque de lumiere.
-                print("      critere jamais evalu%s : %d images avec main,"
-                      " %d pertes en cours de fenetre." % ("e", vues, perdues),
-                      flush=True)
-                print("      la fenetre repart a zero a chaque perte et"
-                      " n'atteint jamais %.1f s." % stable, flush=True)
-                if perdues:
-                    print("      la detection decroche : regarde l'eclairage"
-                          " et la nettete avant les seuils.", flush=True)
+        print("   -- mesure --", flush=True)
 
     etape(1, "POSE DE TRAVAIL : main OUVERTE, paume vers la camera",
           "doigts bien ecartes, a la distance ou tu piloteras le plus souvent")
