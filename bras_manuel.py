@@ -76,6 +76,7 @@ def main() -> int:
     vis.publier(pose + [pince], ouverture=None, source="repos")
 
     refusees = 0
+    recues = 0
     derniere = 0.0
     try:
         while not vis.arret_demande():
@@ -83,6 +84,10 @@ def main() -> int:
             c = vis.commande()
             if not c:
                 continue
+            recues += 1
+            if recues == 1:
+                print("premiere pose recue de la page : %s"
+                      % [round(float(x)) for x in c.get("servos", [])])
             demande = [float(x) for x in c.get("servos", [])[:5]]
             if len(demande) != 5:
                 continue
@@ -107,6 +112,8 @@ def main() -> int:
             if demande == pose and abs(derniere) > 0:
                 continue
             pose = demande
+            if time.time() - derniere > 2.0:
+                print("pose appliquee : %s" % [round(v) for v in pose])
             derniere = time.time()
             if servo:
                 servo.envoyer(pose)
@@ -117,6 +124,8 @@ def main() -> int:
             # page suit, ici elle commande.
     except KeyboardInterrupt:
         print()
+        print("%d commandes recues de la page, %d refusees"
+              % (recues, refusees))
     finally:
         print("retour au repos")
         if servo:
