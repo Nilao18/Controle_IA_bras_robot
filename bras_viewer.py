@@ -32,7 +32,7 @@ from typing import Optional, Sequence
 RACINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "viewer")
 # doit suivre REPOS[] du sketch, sans la pince. Epaule 180 = bras replie
 # (convention relevee le 22/12/2026 : ref 180, sens +1).
-POSE_REPOS = [90.0, 180.0, 0.0, 90.0, 90.0]
+POSE_REPOS = [90.0, 180.0, 0.0, 0.0, 90.0]
 
 
 class _Etat:
@@ -125,6 +125,11 @@ _etat = _Etat()
 # qui remet les servos au repos et ferme la camera.
 _arret = [False]
 
+# Derniere pose demandee par la page, en angles servo : [5 axes, pince].
+# Remplie par la route /commande et relue par bras_manuel.py. None tant
+# que la page n'a rien demande, pour ne pas bouger le bras au demarrage.
+_commande = [None]
+
 
 class _Handler(SimpleHTTPRequestHandler):
     racine = RACINE
@@ -215,16 +220,21 @@ class _Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(corps)
             return
-        if route != "/reglage":
+        if route not in ("/reglage", "/commande"):
             self.send_error(404)
             return
         try:
             n = int(self.headers.get("Content-Length", 0))
-            _etat.regler(json.loads(self.rfile.read(n).decode("utf-8")))
+            recu = json.loads(self.rfile.read(n).decode("utf-8"))
+            if route == "/commande":
+                _commande[0] = recu
+            else:
+                _etat.regler(recu)
         except Exception as e:
             self.send_error(400, str(e))
             return
-        corps = json.dumps(_etat.lire_reglages()).encode("utf-8")
+        corps = json.dumps({"ok": True} if route == "/commande"
+                           else _etat.lire_reglages()).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(corps)))
@@ -257,6 +267,11 @@ class Visualiseur:
     @staticmethod
     def publier_image(jpeg, mesures=None):
         _etat.image(jpeg, mesures)
+
+    @staticmethod
+    def commande():
+        """Derniere pose demandee par la page, ou None."""
+        return _commande[0]
 
     @staticmethod
     def reglages():

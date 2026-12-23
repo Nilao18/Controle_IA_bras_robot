@@ -288,7 +288,7 @@ REGLAGES = {
     # ref 180 / sens +, donc servo 180 = repliee et servo 0 = tendue a
     # fond vers le bas, dans le couvercle. L'ancienne valeur (0) envoyait
     # le bras en collision des la mise en veille.
-    "pose_repliee": (90.0, 180.0, 0.0, 90.0, 90.0),
+    "pose_repliee": (90.0, 180.0, 0.0, 0.0, 90.0),
 
     "pince_binaire": 1.0,
     "pince_seuil_bas": 0.30,        # en dessous : on ferme

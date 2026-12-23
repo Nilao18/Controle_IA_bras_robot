@@ -129,7 +129,7 @@ VITESSE = 40.0              # deg/s du balayage, si rien n'est dit
 # 180 = bras replie (bras_params.json, ref 180 sens +1 ; 0 est le bras tendu),
 # pince 20 = ouverture maximale sure, sous laquelle les mors sortent de leur
 # engrenage.
-REPOS = [90.0, 180.0, 0.0, 90.0, 90.0, 20.0]
+REPOS = [90.0, 180.0, 0.0, 0.0, 90.0, 20.0]
 
 
 def miroir(angle: float) -> float:

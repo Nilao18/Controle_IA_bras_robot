@@ -508,8 +508,42 @@ function poserGeometrie(){
   return a;
 }
 
+// --- pilotage du vrai bras depuis les curseurs -------------------------
+// Actif seulement si le serveur accepte /commande, c'est-a-dire quand
+// bras_manuel.py tourne derriere. Ouverte en simulateur seul, la page
+// essaie une fois, recoit 404 et n'insiste plus : bouger un curseur ne
+// risque donc jamais de faire partir le bras a l'insu de l'utilisateur.
+var PILOTAGE = {possible: location.protocol !== "file:", essaye: false,
+                dernier: 0, enCours: false, attend: null};
+
+function envoyerPose(){
+  if(!PILOTAGE.possible) return;
+  var maintenant = Date.now();
+  // 20 envois par seconde au plus : au-dela on sature la liaison serie
+  // sans que le bras puisse suivre.
+  if(PILOTAGE.enCours || maintenant - PILOTAGE.dernier < 50){
+    PILOTAGE.attend = true;
+    return;
+  }
+  PILOTAGE.dernier = maintenant; PILOTAGE.enCours = true; PILOTAGE.attend = null;
+  var corps = JSON.stringify({
+    servos: JOINTS.map(function(j){ return j.val; }),
+    ouverture: ouverture
+  });
+  fetch("commande", {method: "POST",
+                     headers: {"Content-Type": "application/json"},
+                     body: corps})
+    .then(function(r){
+      PILOTAGE.enCours = false;
+      if(!r.ok) PILOTAGE.possible = false;   // pas de pilotage derriere
+      else if(PILOTAGE.attend) envoyerPose();
+    })
+    .catch(function(){ PILOTAGE.enCours = false; PILOTAGE.possible = false; });
+}
+
 function applyPose(){
   var a = poserGeometrie();
+  envoyerPose();
 
   var p = fk(a, graspZ);
   document.getElementById("tx").textContent = p.x.toFixed(1);
