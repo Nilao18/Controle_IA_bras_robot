@@ -51,8 +51,21 @@ HAUTEUR = 1200
 # deux lignes.
 BANDE = (0.10, 0.48)
 
-FICHIER_NOMS = os.path.expanduser("~/cartes_wurth.txt")
-FICHIER_SERIES = os.path.expanduser("~/series_wurth.csv")
+def _a_cote(nom):
+    """Le fichier dans HOME, sinon a cote du script.
+
+    Sans ce repli, un catalogue introuvable ne provoque aucune erreur :
+    la liste des noms est simplement vide et PLUS AUCUNE carte n'est
+    reconnue. Un echec muet est le pire des cas ici.
+    """
+    maison = os.path.expanduser(os.path.join("~", nom))
+    if os.path.isfile(maison):
+        return maison
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), nom)
+
+
+FICHIER_NOMS = _a_cote("cartes_wurth.txt")
+FICHIER_SERIES = _a_cote("series_wurth.csv")
 
 # Marge minimale entre le meilleur candidat et le suivant pour oser
 # nommer une serie. Mesure du 23/12 sur les 486 series : 468 couples ne
