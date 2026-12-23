@@ -1054,7 +1054,14 @@ function sondeLive(){
     return r.ok ? r.json() : null;
   }).then(function(e){
     if(!e || !e.servos){ setTimeout(sondeLive, 300); return; }
+    // Le serveur relivre la MEME pose quand son attente expire sans que
+    // rien n'ait bouge. L'appliquer quand meme ecrasait les curseurs en
+    // pilotage manuel : on tirait un curseur, et une seconde plus tard
+    // il revenait a la derniere pose publiee. On ne tient compte que
+    // d'une pose reellement nouvelle.
+    var neuve = (typeof e.numero !== "number") || (e.numero !== NUMERO);
     if(typeof e.numero === "number") NUMERO = e.numero;
+    if(!neuve){ sondeLive(); liveDernier = Date.now(); return; }
     // La requete suivante part MAINTENANT, avant le travail d'affichage.
     // Avec setTimeout(..., 0) elle attendait la fin de la tache courante et
     // un tour de minuterie : la prochaine pose etait donc reclamee apres

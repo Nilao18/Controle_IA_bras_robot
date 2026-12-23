@@ -71,6 +71,8 @@ def main() -> int:
     if servo:
         servo.aller_a(pose, duree=1.5)
         servo.pince_deg(pince)
+    # Publiee une seule fois, pour que la page parte de la vraie pose du
+    # bras. Ensuite plus rien : voir le commentaire dans la boucle.
     vis.publier(pose + [pince], ouverture=None, source="repos")
 
     refusees = 0
@@ -109,7 +111,10 @@ def main() -> int:
             if servo:
                 servo.envoyer(pose)
                 servo.pince_deg(pince)
-            vis.publier(pose + [pince], ouverture=None, source="curseurs")
+            # On NE republie PAS la pose : la page applique ce que le
+            # serveur publie, donc republier ce qu'elle vient d'envoyer
+            # lui ferait ecraser ses propres curseurs. En mode camera la
+            # page suit, ici elle commande.
     except KeyboardInterrupt:
         print()
     finally:
