@@ -455,7 +455,10 @@ class Classifieur:
             ref = numero(nom)
             if ref:
                 detail = "%s   %s" % (ref, detail)
-        return libelle(nom), VERT, detail, nom
+        # libelle() traduit le nom de DOSSIER en serie Wurth, et c'est
+        # la serie qui ouvre le catalogue des descriptions. Rendre le
+        # nom de dossier ne menait a rien.
+        return libelle(nom), VERT, detail, libelle(nom)
 
 
 _boutons = []            # (x, y, l, h, action) dans le repere de l'image
