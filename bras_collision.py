@@ -220,40 +220,35 @@ class Collisions:
 
     # ------------------------------------------------------------ controle
 
-    # Sphere de garde autour du point de prise : aucune piece du BRAS n'a
-    # le droit d'en approcher. Elle ne s'applique ni au sol ni au plateau
-    # -- la pince doit pouvoir descendre y prendre un composant -- ni aux
-    # pieces de la pince elle-meme, qui l'entourent par construction.
-    RAYON_GARDE = 50.0          # 5 cm
-    GARDE_CONTRE = ("L0", "L1", "L2", "L3", "L4")
+    # Rayon minimal de prise : sous le niveau du couvercle, le point de
+    # prise doit rester a au moins RAYON_MINI de l'axe de la base. C'est la
+    # zone ou la pince, ramenee vers le corps, vient cogner le boitier ou
+    # l'epaule. Au-dessus du couvercle la regle ne s'applique pas : le bras
+    # replie au repos a son point de prise a 30 mm de l'axe, et il doit
+    # pouvoir y aller.
+    RAYON_MINI = 100.0          # borne basse de la portee utile (100-300 mm)
+    RAYON_MINI_SOUS_Z = 86.0    # dessus du couvercle
 
-    def garde_pince(self, T) -> Optional[str]:
-        """Nom de la piece du bras qui entre dans la sphere, ou None."""
-        if self.RAYON_GARDE <= 0:
-            return None
+    def point_de_prise(self, T):
+        """Le point de prise en coordonnees monde, ou None sans numpy."""
         if _np is None:
             return None
         R, t = T["L5"]
-        # Le point de prise, exprime dans le repere du bati de pince : il
-        # est sur l'axe de rotation du poignet, a la hauteur grasp_z.
+        # sur l'axe de rotation du poignet, a la hauteur grasp_z
         local = _np.asarray([self.rot[0], self.rot[1], self.grasp_z])
-        centre = _np.asarray(t) + _np.asarray(R) @ local
-        r2 = self.RAYON_GARDE * self.RAYON_GARDE
-        for k in self.GARDE_CONTRE:
-            lo, hi = _boite_monde(self.pieces[k]["coins_pts"], *T[k])
-            # la boite doit d'abord approcher la sphere
-            d = 0.0
-            for i in range(3):
-                if centre[i] < lo[i]:
-                    d += (lo[i] - centre[i]) ** 2
-                elif centre[i] > hi[i]:
-                    d += (centre[i] - hi[i]) ** 2
-            if d > r2:
-                continue
-            P = self._monde(k, T)
-            if ((P - centre) ** 2).sum(axis=1).min() < r2:
-                return self.pieces[k]["nom"]
-        return None
+        return _np.asarray(t) + _np.asarray(R) @ local
+
+    def garde_pince(self, T) -> Optional[str]:
+        """Rend le motif du refus si la prise est trop pres de l'axe."""
+        if self.RAYON_MINI <= 0:
+            return None
+        p = self.point_de_prise(T)
+        if p is None or p[2] >= self.RAYON_MINI_SOUS_Z:
+            return None
+        r = float(_np.hypot(p[0] - self.base[0], p[1] - self.base[1]))
+        if r >= self.RAYON_MINI:
+            return None
+        return "prise a %.0f mm de l'axe, minimum %.0f mm" % (r, self.RAYON_MINI)
 
     def verifier_angles(self, angles: Sequence[float], ouverture: float = 0.0) -> Optional[str]:
         """Angles geometriques. Rend None si la pose est saine, sinon le contact."""
@@ -275,8 +270,7 @@ class Collisions:
 
         proche = self.garde_pince(T)
         if proche:
-            return "%s a moins de %.0f cm de la pince" % (proche,
-                                                          self.RAYON_GARDE / 10)
+            return proche
 
         self.paires_vues = 0
         for a, b in PAIRES:
