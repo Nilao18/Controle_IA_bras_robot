@@ -188,8 +188,14 @@ def nettoyer(brut):
     return candidats
 
 
-def distance(a, b):
-    """Levenshtein, sans dependance."""
+def distance(a, b, maxi=None):
+    """Levenshtein, sans dependance.
+
+    `maxi` fait abandonner des que toute la ligne courante depasse ce
+    seuil : la valeur rendue est alors seulement >= maxi, ce qui suffit
+    pour ecarter un nom. Sans cela, comparer un candidat aux 493 noms
+    coute 56 ms, et la boucle du trieur se traine.
+    """
     if a == b:
         return 0
     if not a or not b:
@@ -200,6 +206,8 @@ def distance(a, b):
         for j, cb in enumerate(b, 1):
             cour.append(min(prec[j] + 1, cour[j - 1] + 1,
                             prec[j - 1] + (ca != cb)))
+        if maxi is not None and min(cour) > maxi:
+            return maxi + 1
         prec = cour
     return prec[-1]
 
@@ -278,6 +286,29 @@ def plus_proche(candidat, noms, tolerance=0.30):
     return nom, score
 
 
+def _trigrammes(s):
+    s = "  " + s.upper() + "  "
+    return {s[i:i + 3] for i in range(len(s) - 2)}
+
+
+def _index(noms):
+    """Trigramme -> noms qui le contiennent, construit une fois par liste.
+
+    Comparer chaque candidat aux 493 noms coutait 56 ms par passe OCR,
+    et la boucle du trieur s'en trouvait figee. Deux noms assez proches
+    pour etre confondus partagent forcement des bouts de texte : il
+    suffit donc de ne comparer qu'a ceux qui en partagent au moins un.
+    """
+    cle = id(noms)
+    if getattr(_index, "cle", None) != cle:
+        table = {}
+        for nom in noms:
+            for g in _trigrammes(nom):
+                table.setdefault(g, []).append(nom)
+        _index.cle, _index.table = cle, table
+    return _index.table
+
+
 def plus_proches(candidat, noms, tolerance=0.30):
     """(nom, score, second, ecart) pour un candidat issu de l'OCR.
 
@@ -289,10 +320,28 @@ def plus_proches(candidat, noms, tolerance=0.30):
     if not noms:
         return None, 0.0, None, 0.0
     cible = candidat.upper()
+    table = _index(noms)
+    proches = set()
+    for g in _trigrammes(cible):
+        proches.update(table.get(g, ()))
+    if not proches:
+        return None, 0.0, None, 0.0
     scores = []
-    for nom in noms:
-        d = distance(cible, nom.upper())
-        scores.append((1.0 - d / max(len(cible), len(nom)), nom))
+    for nom in proches:
+        n = len(nom)
+        long_max = max(len(cible), n)
+        # Un ecart de longueur suffit a condamner un nom : la distance
+        # d'edition ne peut pas etre inferieure a cet ecart. On evite
+        # ainsi la quasi-totalite des calculs.
+        plafond = int(tolerance * long_max) + 1
+        if abs(len(cible) - n) > plafond:
+            continue
+        d = distance(cible, nom.upper(), plafond)
+        if d > plafond:
+            continue
+        scores.append((1.0 - d / long_max, nom))
+    if not scores:
+        return None, 0.0, None, 0.0
     scores.sort(key=lambda x: (-x[0], x[1]))
     (s1, n1) = scores[0]
     (s2, n2) = scores[1] if len(scores) > 1 else (0.0, None)
