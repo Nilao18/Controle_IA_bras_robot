@@ -537,7 +537,15 @@ function envoyerPose(){
       PILOTAGE.enCours = false;
       if(!r.ok){ PILOTAGE.possible = false; }   // pas de pilotage derriere
       else {
-        PILOTAGE.actif = true;
+        if(!PILOTAGE.actif){
+          PILOTAGE.actif = true;
+          // La cible posee par la premiere pose recue doit etre lachee :
+          // interpoler() la poursuit a chaque image, et les curseurs
+          // revenaient donc dessus des qu'on les lachait. En pilotage
+          // manuel il n'y a plus de cible a rejoindre, c'est le curseur
+          // qui fait foi.
+          CIBLE = null; OUV_CIBLE = null;
+        }
         if(PILOTAGE.attend) envoyerPose();
       }
     })
