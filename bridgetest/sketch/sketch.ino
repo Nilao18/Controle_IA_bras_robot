@@ -273,7 +273,7 @@ static const int US_MAX[NB_AXES] = { 2500, 2500, 2500, 2500, 2500, 2500 };
  */
 // Inclinaison a 0 : verifie sur le bras monte, le poignet ne touche
 // rien dans cette pose. C'est a 180 qu'il vient contre le couvercle.
-static const float REPOS[NB_AXES] = { 90, 180, 0, 0, 90, 20 };
+static const float REPOS[NB_AXES] = { 90, 180, 0, 0, 5, 20 };
 
 /* Periode de la rampe, 5 ms et non 20.
  *

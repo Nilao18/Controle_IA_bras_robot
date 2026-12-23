@@ -69,7 +69,7 @@ PERIODE = 0.25          # bien sous les 1,5 s du watchdog du firmware
 # 180 = bras replie (bras_params.json, ref 180 sens +1 ; 0 est le bras tendu),
 # pince 20 = ouverture maximale sure, sous laquelle les mors sortent de leur
 # engrenage.
-REPOS = [90.0, 180.0, 0.0, 0.0, 90.0, 20.0]
+REPOS = [90.0, 180.0, 0.0, 0.0, 5.0, 20.0]
 
 
 def desarmer(m) -> None:

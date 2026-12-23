@@ -326,8 +326,16 @@ class Collisions:
         laisse tomber la boucle sur les paires de pieces, qui fait le gros du
         travail. Les deux verdicts sont identiques des que la pose vient d'une
         cible validee.
+
+        Le rayon minimal de prise est controle ici aussi : c'est une regle
+        de zone, pas un contact entre pieces, et elle ne coute qu'une
+        distance. Sans elle, la limite ne s'appliquait pas du tout au
+        pilotage camera, dont le dernier mot passe par ce raccourci.
         """
         T = self._reperes(angles, ouverture)
+        proche = self.garde_pince(T)
+        if proche:
+            return proche
         x0, x1, y0, y1, zb = self.boitier
         boite_boitier = ((x0, y0, -1e6), (x1, y1, zb))
         for k in MOBILES:
