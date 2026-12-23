@@ -513,7 +513,7 @@ function poserGeometrie(){
 // bras_manuel.py tourne derriere. Ouverte en simulateur seul, la page
 // essaie une fois, recoit 404 et n'insiste plus : bouger un curseur ne
 // risque donc jamais de faire partir le bras a l'insu de l'utilisateur.
-var PILOTAGE = {possible: location.protocol !== "file:", essaye: false,
+var PILOTAGE = {possible: location.protocol !== "file:", actif: false,
                 dernier: 0, enCours: false, attend: null};
 
 function envoyerPose(){
@@ -535,8 +535,11 @@ function envoyerPose(){
                      body: corps})
     .then(function(r){
       PILOTAGE.enCours = false;
-      if(!r.ok) PILOTAGE.possible = false;   // pas de pilotage derriere
-      else if(PILOTAGE.attend) envoyerPose();
+      if(!r.ok){ PILOTAGE.possible = false; }   // pas de pilotage derriere
+      else {
+        PILOTAGE.actif = true;
+        if(PILOTAGE.attend) envoyerPose();
+      }
     })
     .catch(function(){ PILOTAGE.enCours = false; PILOTAGE.possible = false; });
 }
@@ -1070,7 +1073,10 @@ function sondeLive(){
     sondeLive();
     liveDernier = Date.now();
     diagPose(e.servos);
-    viserServos(e.servos, e.ouverture);
+    // En pilotage manuel, c'est la page qui commande : suivre la pose
+    // publiee ramenerait les curseurs a chaque image, et ils
+    // paraitraient bloques des qu'on les lache.
+    if(!PILOTAGE.actif) viserServos(e.servos, e.ouverture);
     var el = document.getElementById("liveEtat");
     el.textContent = (e.source ? e.source : "bras connecté") +
                      (DIAG.texte ? "  \u2502  " + DIAG.texte : "");
