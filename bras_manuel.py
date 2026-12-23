@@ -32,7 +32,7 @@ from bras_collision import Collisions
 from bras_ik import Bras
 
 REPOS = [90.0, 180.0, 0.0, 0.0, 5.0]
-PINCE_REPOS = 20.0
+PINCE_REPOS = 95.0      # mi-course : 20 ouverte, 170 fermee
 PERIODE = 0.03          # 33 poses par seconde au plus
 # Le firmware relache les servos apres WATCHDOG_MS = 1500 ms de silence :
 # un servo sans signal est mou, et le bras retombe des qu'on cesse de

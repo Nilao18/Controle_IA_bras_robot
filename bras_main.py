@@ -287,6 +287,10 @@ REGLAGES = {
     # le bras en collision des la mise en veille.
     "pose_repliee": (90.0, 180.0, 0.0, 0.0, 5.0),
 
+    # Ecartement des mors au repos, en mm. Mi-course : la pince ne serre
+    # rien, ne force sur aucune butee, et se voit ouverte d'un coup d'oeil.
+    "pince_repos_mm": 22.5,
+
     "pince_binaire": 1.0,
     "pince_seuil_bas": 0.30,        # en dessous : on ferme
     "pince_seuil_haut": 0.65,       # au-dessus : on rouvre
@@ -3048,9 +3052,16 @@ def principal(args) -> int:
                 sortie = list(envoyes)
                 recents = []
                 if visu:
-                    visu.publier(sortie, ouverture=0.0, source="veille")
+                    visu.publier(sortie, ouverture=r["pince_repos_mm"],
+                                 source="veille")
                 if moteurs:
                     moteurs.envoyer(sortie)
+                    # La pince aussi prend sa pose de repos : a mi-course,
+                    # elle ne pince rien et ne force pas sur ses butees.
+                    try:
+                        moteurs.pince_mm(r["pince_repos_mm"])
+                    except Exception:
+                        pass
                     moteurs.pince_mm(0.0)
                 continue
 

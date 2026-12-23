@@ -273,7 +273,7 @@ static const int US_MAX[NB_AXES] = { 2500, 2500, 2500, 2500, 2500, 2500 };
  */
 // Inclinaison a 0 : verifie sur le bras monte, le poignet ne touche
 // rien dans cette pose. C'est a 180 qu'il vient contre le couvercle.
-static const float REPOS[NB_AXES] = { 90, 180, 0, 0, 5, 20 };
+static const float REPOS[NB_AXES] = { 90, 180, 0, 0, 5, 95 };
 
 /* Periode de la rampe, 5 ms et non 20.
  *
@@ -323,8 +323,14 @@ static const unsigned long WATCHDOG_MS = 1500; // silence toléré avant relâch
  *
  * ordre : base, epaule, coude, inclinaison, rotation, pince
  */
-static const float V_MAX[NB_AXES]  = { 180, 120, 180, 250, 250, 300 };  // deg/s
-static const float A_MAX[NB_AXES]  = { 1200, 800, 1200, 1700, 1700, 2000 }; // deg/s2
+/* Indice de l'axe de pince : il est traite a part pour la vitesse. */
+#define AXE_PINCE 5
+/* Pince portee de 300 a 480 deg/s : le MG90S donne 600 deg/s a vide, et la
+ * pince ne porte que les mors - c'est l'axe le moins charge du bras. A 300,
+ * et surtout une fois le facteur global applique, l'ouverture et la
+ * fermeture se faisaient attendre. */
+static const float V_MAX[NB_AXES]  = { 180, 120, 180, 250, 250, 480 };  // deg/s
+static const float A_MAX[NB_AXES]  = { 1200, 800, 1200, 1700, 1700, 3600 }; // deg/s2
 
 HardwareServo servo[NB_AXES];
 HardwareServo servo_jumeau;
@@ -962,8 +968,13 @@ void loop() {
   if (dt > 0.060f) dt = 0.060f;
 
   for (int i = 0; i < NB_AXES; i++) {
-    const float vmax = V_MAX[i] * k;            // deg/s
-    const float amax = A_MAX[i] * k;            // deg/s2
+    // La pince echappe au bridage global et a la reprise lente. Ce bridage
+    // existe pour que le BRAS ne parte pas brusquement : une pince qui se
+    // ferme vite ne presente pas ce risque, et a 25 % elle devenait si lente
+    // qu'on attendait la prise. Elle garde sa propre rampe.
+    const float kk = (i == AXE_PINCE) ? 1.0f : k;
+    const float vmax = V_MAX[i] * kk;           // deg/s
+    const float amax = A_MAX[i] * kk;           // deg/s2
     /* Consigne effective. Sur la pince et en prise, on ne laisse pas
      * l'ouverture diminuer : la pince s'ouvre si on le demande, elle ne
      * serre pas davantage. `cible` n'est pas modifiee, pour qu'un
