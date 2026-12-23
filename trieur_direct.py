@@ -88,7 +88,10 @@ class LectureCartes:
     def __init__(self, mm_par_px):
         self.mm_par_px = mm_par_px
         self.noms = ocr.charger_noms() if ocr and ocr.DISPONIBLE else []
-        self.memoire = []            # (empreinte, instant, nom, texte, score)
+        self.alias = ocr.charger_alias() if ocr and ocr.DISPONIBLE else {}
+        self.descriptions = (ocr.charger_catalogue()
+                             if ocr and ocr.DISPONIBLE else {})
+        self.memoire = []     # (empreinte, instant, nom, texte, score, famille)
 
     @property
     def actif(self):
@@ -108,27 +111,32 @@ class LectureCartes:
 
     def lire(self, img, piece):
         if not self.actif:
-            return None, "", 0.0
+            return None, "", 0.0, None
         signature = self.empreinte(img, piece.boite)
         maintenant = time.time()
         if signature is not None:
-            for sig, instant, nom, texte, score in self.memoire:
+            for sig, instant, nom, texte, score, famille in self.memoire:
                 age = maintenant - instant
                 if age > (self.DUREE_S if nom else self.DUREE_ECHEC_S):
                     continue
                 if float(np.abs(sig - signature).mean()) < self.ECART_MAXI:
-                    return nom, texte, score
+                    return nom, texte, score, famille
 
-        nom, texte, score = ocr.lire(img, piece, self.noms)
+        nom, texte, score, famille = ocr.lire(img, piece, self.noms,
+                                              self.alias)
         if signature is not None:
             # Une entree perimee pour cette meme carte laisse la place a la
             # nouvelle, sans quoi un vieil echec resterait devant la file.
             self.memoire = [
                 e for e in self.memoire
                 if float(np.abs(e[0] - signature).mean()) >= self.ECART_MAXI]
-            self.memoire.append((signature, maintenant, nom, texte, score))
+            self.memoire.append((signature, maintenant, nom, texte, score,
+                                 famille))
             del self.memoire[:-8]
-        return nom, texte, score
+        return nom, texte, score, famille
+
+    def description(self, serie):
+        return self.descriptions.get(serie, "")
 
 PORT = 8082                # 8080 : simulateur du bras, 8081 : cadrage
 TITRE = "trieur de composants"
@@ -414,10 +422,53 @@ def bouton_sous(xi, yi):
     return None
 
 
+# Description affichee a cote de la carte : largeur du bloc, hauteur de
+# ligne, et nombre de lignes au-dela duquel on coupe. Les descriptions du
+# catalogue vont de 15 a 490 caracteres ; au-dela de 8 lignes elles
+# couvriraient la scene au lieu de l'annoter.
+DESC_LARGEUR = 330
+DESC_INTERLIGNE = 22
+DESC_LIGNES_MAXI = 8
+DESC_ECHELLE = 0.52
+
+
+def decouper(texte, largeur_px, echelle=DESC_ECHELLE, epaisseur=1):
+    """Decoupe un texte en lignes tenant dans largeur_px, mot a mot."""
+    lignes, courante = [], ""
+    for mot in texte.split():
+        essai = (courante + " " + mot).strip()
+        (w, _), _ = cv2.getTextSize(essai, cv2.FONT_HERSHEY_SIMPLEX,
+                                    echelle, epaisseur)
+        if w <= largeur_px or not courante:
+            courante = essai
+        else:
+            lignes.append(courante)
+            courante = mot
+        if len(lignes) >= DESC_LIGNES_MAXI:
+            break
+    if courante and len(lignes) < DESC_LIGNES_MAXI:
+        lignes.append(courante)
+    reste = len(texte.split()) - sum(len(l.split()) for l in lignes)
+    if reste > 0 and lignes:
+        lignes[-1] = lignes[-1].rstrip(",;") + " ..."
+    return lignes
+
+
+def ecrire(out, texte, x, y, echelle, couleur, epaisseur=1, contour=4):
+    """Texte lisible sur n'importe quel fond : contour noir puis couleur."""
+    cv2.putText(out, texte, (x, y), cv2.FONT_HERSHEY_SIMPLEX, echelle,
+                (0, 0, 0), contour, cv2.LINE_AA)
+    cv2.putText(out, texte, (x, y), cv2.FONT_HERSHEY_SIMPLEX, echelle,
+                couleur, epaisseur, cv2.LINE_AA)
+
+
 def annoter(img, resultats, ms_seg, ms_ia, etat, reserve_haut=0):
     out = img.copy()
+    H_img, W_img = out.shape[:2]
     reserve = max(28, reserve_haut)
-    for (x, y, l, h), texte, couleur, detail in resultats:
+    for res in resultats:
+        (x, y, l, h), texte, couleur, detail = res[:4]
+        description = res[4] if len(res) > 4 else ""
         cv2.rectangle(out, (x, y), (x + l, y + h), couleur, 3)
         base = max(y - 10, reserve)
         cv2.putText(out, texte, (x, base), cv2.FONT_HERSHEY_SIMPLEX,
@@ -430,6 +481,31 @@ def annoter(img, resultats, ms_seg, ms_ia, etat, reserve_haut=0):
                         cv2.LINE_AA)
             cv2.putText(out, detail, (x, base + 26),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, BLANC, 1, cv2.LINE_AA)
+
+        if description:
+            # A droite de la carte si la place y est, a gauche sinon : la
+            # description doit rester lisible sans jamais sortir du cadre.
+            dx = x + l + 14
+            if dx + DESC_LARGEUR > W_img - 8:
+                dx = max(8, x - DESC_LARGEUR - 14)
+            lignes = decouper(description, DESC_LARGEUR)
+            dy = max(y + 18, reserve + 18)
+            dy = min(dy, max(reserve + 18,
+                             H_img - 60 - DESC_INTERLIGNE * len(lignes)))
+            # Fond translucide plutot qu'un contour epais : a epaisseur 4,
+            # cv2.putText rend le texte 25 px plus large qu'a epaisseur 1,
+            # et la fin du contour depasse du texte en laissant un double
+            # fantome. Un fond est aussi plus lisible sur une scene video.
+            x0, y0 = dx - 8, dy - DESC_INTERLIGNE + 4
+            x1 = min(W_img - 2, dx + DESC_LARGEUR + 8)
+            y1 = min(H_img - 2, dy + DESC_INTERLIGNE * (len(lignes) - 1) + 10)
+            if x1 > x0 and y1 > y0:
+                zone = out[max(0, y0):y1, max(0, x0):x1]
+                zone[:] = (zone * 0.35).astype(zone.dtype)
+            for i, ligne in enumerate(lignes):
+                cv2.putText(out, ligne, (dx, dy + i * DESC_INTERLIGNE),
+                            cv2.FONT_HERSHEY_SIMPLEX, DESC_ECHELLE, BLANC,
+                            1, cv2.LINE_AA)
 
     bandeau = ("%d piece(s)%s   segmentation %d ms   reseau %d ms   "
                "seuils %d/%d   pose %d   gain %d   brules %.1f%%"
@@ -874,11 +950,18 @@ def main():
                                       "%.0f x %.0f mm, %.0f%% de rouge"
                                       % (petit, grand, 100 * part)))
                     continue
-                nom, texte, score = lecteur.lire(img, q)
+                nom, texte, score, famille = lecteur.lire(img, q)
                 if nom:
                     resultats.append((q.boite, nom, BLEU,
                                       "carte Wurth, lecture sure a %.0f%%"
-                                      % (100 * score)))
+                                      % (100 * score),
+                                      lecteur.description(nom)))
+                elif famille:
+                    # Deux series se disputent la lecture : on annonce ce
+                    # qu'elles ont en commun plutot que d'en choisir une.
+                    resultats.append((q.boite, famille + "...", ORANGE,
+                                      "famille probable, serie incertaine",
+                                      ""))
                 elif texte:
                     # Lu, mais aucun nom du catalogue n'est assez proche :
                     # on montre ce qui a ete lu plutot qu'un nom invente.

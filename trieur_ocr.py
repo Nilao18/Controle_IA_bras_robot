@@ -52,6 +52,15 @@ HAUTEUR = 1200
 BANDE = (0.10, 0.48)
 
 FICHIER_NOMS = os.path.expanduser("~/cartes_wurth.txt")
+FICHIER_SERIES = os.path.expanduser("~/series_wurth.csv")
+
+# Marge minimale entre le meilleur candidat et le suivant pour oser
+# nommer une serie. Mesure du 23/12 sur les 486 series : 468 couples ne
+# different que d'UN caractere, et sans marge 10,1 % des lectures
+# abimees sont appariees a la mauvaise serie avec aplomb. A 0,08 ce
+# taux tombe a 2,6 %, les cas limites basculant vers "famille + doute".
+# Au-dela, on perd des bonnes lectures sans gagner en surete.
+MARGE_MINI = 0.08
 
 # Motif d'un nom de serie Wurth : une ou deux majuscules apres le W, un
 # tiret, puis des groupes alphanumeriques separes par des tirets.
@@ -182,13 +191,48 @@ def distance(a, b):
     return prec[-1]
 
 
-def charger_noms(chemin=FICHIER_NOMS):
-    """Les noms connus : le fichier s'il existe, sinon les series du jeu."""
-    noms = []
+def charger_catalogue(chemin=FICHIER_SERIES):
+    """{serie: description} depuis series_wurth.csv."""
+    cat = {}
     if os.path.isfile(chemin):
+        import csv
         with open(chemin, encoding="utf-8") as f:
-            noms = [l.strip() for l in f if l.strip()
-                    and not l.startswith("#")]
+            for r in csv.DictReader(f):
+                s = (r.get("serie") or "").strip()
+                if s:
+                    cat[s] = (r.get("description") or "").strip()
+    return cat
+
+
+def charger_alias(chemin=FICHIER_NOMS):
+    """{nom imprime: serie} pour les cartes dont l'etiquette differe.
+
+    Les lignes sans "=" sont ignorees : ce sont des noms identiques a
+    leur serie, gardes pour memoire.
+    """
+    alias = {}
+    if not os.path.isfile(chemin):
+        return alias
+    with open(chemin, encoding="utf-8") as f:
+        for ligne in f:
+            ligne = ligne.split("#")[0].strip()
+            if "=" not in ligne:
+                continue
+            gauche, droite = ligne.split("=", 1)
+            if gauche.strip() and droite.strip():
+                alias[gauche.strip()] = droite.strip()
+    return alias
+
+
+def charger_noms(chemin=FICHIER_NOMS):
+    """Tout ce qui peut etre apparie : les series et les noms imprimes.
+
+    Le catalogue des 486 series est la reference ; les alias ne portent
+    que les ecarts. En l'absence de catalogue, on retombe sur les series
+    du jeu de donnees pour que le trieur reste utilisable.
+    """
+    noms = sorted(charger_catalogue())
+    noms += [a for a in charger_alias(chemin) if a not in noms]
     if not noms:
         try:
             import trieur_familles as fam
@@ -198,29 +242,62 @@ def charger_noms(chemin=FICHIER_NOMS):
     return noms
 
 
+def famille_de(a, b):
+    """Le plus long prefixe commun a deux series.
+
+    Pas de taxonomie ecrite a la main : quand WPME-FISM, WPME-FIRM et
+    WPME-FIMM se disputent une lecture, "WPME-FI" sort tout seul et
+    designe bien ce qu'elles ont en commun.
+    """
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    return a[:i].rstrip("-")
+
+
 def plus_proche(candidat, noms, tolerance=0.30):
-    """Le nom connu le plus proche, ou None si aucun ne l'est assez.
+    """(nom, score) : le nom connu le plus proche, ou None.
+
+    Conserve pour les appelants existants. `plus_proches` rend en plus
+    le second candidat, qui est ce qui permet de douter.
+    """
+    nom, score, _, _ = plus_proches(candidat, noms, tolerance)
+    return nom, score
+
+
+def plus_proches(candidat, noms, tolerance=0.30):
+    """(nom, score, second, ecart) pour un candidat issu de l'OCR.
 
     La tolerance est relative a la longueur : deux caracteres faux sur
-    "WE-MCI" ne pesent pas comme deux sur "WE-CMB-NiZn".
+    "WE-MCI" ne pesent pas comme deux sur "WE-CMB-NiZn". `ecart` est la
+    distance au deuxieme meilleur : c'est lui, et non le score, qui dit
+    si la lecture designe UNE serie ou hesite entre plusieurs.
     """
     if not noms:
-        return None, 0.0
+        return None, 0.0, None, 0.0
     cible = candidat.upper()
-    meilleur, score = None, -1.0
+    scores = []
     for nom in noms:
         d = distance(cible, nom.upper())
-        s = 1.0 - d / max(len(cible), len(nom))
-        if s > score:
-            meilleur, score = nom, s
-    return (meilleur, score) if score >= 1.0 - tolerance else (None, score)
+        scores.append((1.0 - d / max(len(cible), len(nom)), nom))
+    scores.sort(key=lambda x: (-x[0], x[1]))
+    (s1, n1) = scores[0]
+    (s2, n2) = scores[1] if len(scores) > 1 else (0.0, None)
+    if s1 < 1.0 - tolerance:
+        return None, s1, None, 0.0
+    return n1, s1, n2, s1 - s2
 
 
-def lire(img, piece, noms=None):
-    """(nom_valide, texte_lu, score). Tout peut valoir None ou "".
+def lire(img, piece, noms=None, alias=None):
+    """(serie, texte_lu, score, famille). Tout peut valoir None ou "".
 
-    nom_valide n'est rempli que si la lecture correspond a un nom connu.
-    texte_lu est rendu dans tous les cas, pour comprendre les echecs.
+    `serie` n'est remplie que si la lecture designe UNE serie sans
+    ambiguite. Quand deux series se disputent la lecture a moins de
+    MARGE_MINI, `serie` reste None et `famille` porte ce qu'elles ont en
+    commun : mieux vaut annoncer "WPME-FI, famille incertaine" que
+    choisir au hasard entre quatre modules.
+
+    `texte_lu` est rendu dans tous les cas, pour comprendre les echecs.
     """
     if not DISPONIBLE:
         return None, "", 0.0
@@ -229,9 +306,11 @@ def lire(img, piece, noms=None):
         return None, "", 0.0
     if noms is None:
         noms = charger_noms()
+    if alias is None:
+        alias = charger_alias()
 
     h0, h1 = int(HAUTEUR * BANDE[0]), int(HAUTEUR * BANDE[1])
-    meilleur = (None, "", -1.0)
+    meilleur = (None, "", -1.0, None)
 
     # Pas de tessedit_char_whitelist : avec le moteur LSTM de Tesseract 5,
     # cette option degrade la reconnaissance et peut ne plus rien rendre du
@@ -251,10 +330,20 @@ def lire(img, piece, noms=None):
                 return None, "", 0.0
             trouve = False
             for candidat in nettoyer(brut):
-                nom, score = plus_proche(candidat, noms)
+                nom, score, second, ecart = plus_proches(candidat, noms)
                 trouve = True
                 if score > meilleur[2]:
-                    meilleur = (nom, candidat, score)
+                    serie = alias.get(nom, nom) if nom else None
+                    famille = None
+                    if nom and second:
+                        rival = alias.get(second, second)
+                        # Deux etiquettes de la MEME serie ne sont pas une
+                        # hesitation : "WE-FDSM" et "MagI3C-FDSM" designent
+                        # tous deux WPME-FDSM.
+                        if rival != serie and ecart < MARGE_MINI:
+                            famille = famille_de(serie, rival) or None
+                            serie = None
+                    meilleur = (serie, candidat, score, famille)
             if trouve:
                 break
 
