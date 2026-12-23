@@ -189,8 +189,12 @@ class Bras:
         ox = self.l_outil * math.cos(math.radians(d_outil))
         oz = self.l_outil * math.sin(math.radians(d_outil))
 
+        # Defaut : la pince droite, c'est-a-dire l'angle geometrique nul,
+        # soit le servo de reference. Le milieu de course valait 90, ce qui
+        # depuis que la reference est passee a 5 tourne la pince de 85
+        # degres des la premiere pose calculee.
         s_rot = (rotation_pince if rotation_pince is not None
-                 else (self.axes[4]["min"] + self.axes[4]["max"]) / 2.0)
+                 else float(self.axes[4]["ref"]))
 
         sols: List[Pose] = []
         for r, a1 in branches_base:
