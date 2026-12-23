@@ -41,6 +41,22 @@ PERIODE = 0.03          # 33 poses par seconde au plus
 RAFRAICHIR = 0.5
 
 
+def rearmer_insistant(servo, vitesse, essais=8):
+    """Reessaie le reamorcage. Vrai si le bras est reparti."""
+    for _ in range(essais):
+        try:
+            if servo.rearmer():
+                print("rearme")
+                servo.vitesse(vitesse)
+                return True
+        except Exception as e:
+            print("rearmement : %s" % e)
+            return False
+        time.sleep(0.25)
+    print("rearmement refuse : le bouton est-il toujours enfonce ?")
+    return False
+
+
 def rearmer_au_demarrage(servo, vitesse):
     """Leve un arret residuel avant de commencer. Vrai si le bras est arme.
 
@@ -56,14 +72,7 @@ def rearmer_au_demarrage(servo, vitesse):
         print("etat d'arret illisible : %s" % e)
         return True
     print("firmware en ARRET au demarrage, rearmement...")
-    for _ in range(8):
-        if servo.rearmer():
-            print("  rearme.")
-            servo.vitesse(vitesse)
-            return True
-        time.sleep(0.25)
-    print("REARMEMENT REFUSE : le bouton est-il enfonce, ou D7 coupe ?")
-    return False
+    return rearmer_insistant(servo, vitesse)
 
 
 def main() -> int:
@@ -139,11 +148,15 @@ def main() -> int:
                     print("ARRET D'URGENCE" if arrete
                           else "rearme, les rails sont revenus")
             if servo and vis.rearmement_demande():
-                if servo.rearmer():
-                    print("rearme depuis la page")
-                    servo.vitesse(a.vitesse)
-                else:
-                    print("rearmement refuse : le bouton est-il relache ?")
+                # Plusieurs essais : le firmware exige 100 ms de
+                # relachement stable avant d'accepter, donc un premier
+                # appel peut echouer alors que le bouton est bien relache.
+                # Avec un seul essai la demande etait perdue et il fallait
+                # recliquer sans savoir pourquoi.
+                if rearmer_insistant(servo, a.vitesse):
+                    arrete = False
+                    vis.signaler_arret(False)
+                    prochain_controle = time.time() + 0.5
             if arrete:
                 continue
             c = vis.commande()

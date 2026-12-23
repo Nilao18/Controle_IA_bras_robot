@@ -2652,11 +2652,19 @@ def diagnostic(main: "Main", port: int) -> int:
             visu.signaler_arret(neuf)
             print("ARRET D'URGENCE" if neuf else "rearme")
         if visu.rearmement_demande():
-            if moteurs.rearmer():
-                print("rearme depuis la page")
-                moteurs.vitesse(args.vitesse)
+            # Plusieurs essais : 100 ms de relachement stable sont exiges,
+            # donc le premier appel peut echouer bouton relache.
+            for _ in range(8):
+                if moteurs.rearmer():
+                    print("rearme depuis la page")
+                    moteurs.vitesse(args.vitesse)
+                    arret_urgence[0] = False
+                    visu.signaler_arret(False)
+                    prochain_arret[0] = time.time() + 0.5
+                    break
+                time.sleep(0.25)
             else:
-                print("rearmement refuse : le bouton est-il relache ?")
+                print("rearmement refuse : le bouton est-il enfonce ?")
         return arret_urgence[0]
 
     regler_exposition(main)
@@ -2904,11 +2912,19 @@ def principal(args) -> int:
             visu.signaler_arret(neuf)
             print("ARRET D'URGENCE" if neuf else "rearme")
         if visu.rearmement_demande():
-            if moteurs.rearmer():
-                print("rearme depuis la page")
-                moteurs.vitesse(args.vitesse)
+            # Plusieurs essais : 100 ms de relachement stable sont exiges,
+            # donc le premier appel peut echouer bouton relache.
+            for _ in range(8):
+                if moteurs.rearmer():
+                    print("rearme depuis la page")
+                    moteurs.vitesse(args.vitesse)
+                    arret_urgence[0] = False
+                    visu.signaler_arret(False)
+                    prochain_arret[0] = time.time() + 0.5
+                    break
+                time.sleep(0.25)
             else:
-                print("rearmement refuse : le bouton est-il relache ?")
+                print("rearmement refuse : le bouton est-il enfonce ?")
         return arret_urgence[0]
 
     regler_exposition(main)
