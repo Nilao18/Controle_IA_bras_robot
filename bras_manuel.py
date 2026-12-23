@@ -174,11 +174,18 @@ def main() -> int:
             demande = [float(x) for x in c.get("servos", [])[:5]]
             if len(demande) != 5:
                 continue
+            try:
+                ouv_mm = float(c.get("ouverture") or 0.0)
+            except Exception:
+                ouv_mm = 0.0
 
             # Le modele a le dernier mot, meme si la page a deja bloque.
             angles = [bras.servo_vers_angle(i, v)
                       for i, v in enumerate(demande)]
-            souci = col.verifier_angles(angles, 0.0)
+            # L'ouverture compte : mors ecartes, les patins balaient plus
+            # large. On verifiait avec la pince toujours fermee, donc avec
+            # une pince plus etroite que la vraie.
+            souci = col.verifier_angles(angles, ouv_mm)
             if souci:
                 refusees += 1
                 if refusees % 30 == 1:
