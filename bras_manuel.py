@@ -64,6 +64,7 @@ def main() -> int:
             return 1
 
     vis = bras_viewer.Visualiseur(port=a.port)
+    vis.ouvrir_pilotage()      # seul ce programme accepte les commandes
     url = vis.demarrer()
     print("Pilotage aux curseurs : %s" % url)
     print("Bouge un curseur dans la page, le bras suit.")

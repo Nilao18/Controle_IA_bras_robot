@@ -130,6 +130,11 @@ _arret = [False]
 # que la page n'a rien demande, pour ne pas bouger le bras au demarrage.
 _commande = [None]
 
+# La route /commande n'est ouverte que par bras_manuel.py. En mode camera
+# elle doit rester fermee : la page qui la voit repondre se croit aux
+# commandes, leve le verrou des curseurs et cesse de suivre le bras.
+_pilotage = [False]
+
 
 class _Handler(SimpleHTTPRequestHandler):
     racine = RACINE
@@ -223,6 +228,9 @@ class _Handler(SimpleHTTPRequestHandler):
         if route not in ("/reglage", "/commande"):
             self.send_error(404)
             return
+        if route == "/commande" and not _pilotage[0]:
+            self.send_error(404)
+            return
         try:
             n = int(self.headers.get("Content-Length", 0))
             recu = json.loads(self.rfile.read(n).decode("utf-8"))
@@ -267,6 +275,11 @@ class Visualiseur:
     @staticmethod
     def publier_image(jpeg, mesures=None):
         _etat.image(jpeg, mesures)
+
+    @staticmethod
+    def ouvrir_pilotage():
+        """Ouvre la route /commande. Appelee par bras_manuel.py seul."""
+        _pilotage[0] = True
 
     @staticmethod
     def commande():
