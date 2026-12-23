@@ -230,7 +230,7 @@ var JOINTS = [
   {id:"j2", nm:"Épaule",               col:"--j2", min:0, max:180, val:180, ref:180, sign: 1},
   {id:"j3", nm:"Coude",                col:"--j3", min:0, max:180, val:0, ref:0, sign: 1},
   {id:"j4", nm:"Poignet — inclinaison",col:"--j4", min:0, max:180, val:0, ref:0, sign:-1},
-  {id:"j5", nm:"Poignet — rotation",   col:"--j5", min:0, max:180, val:90, ref:90, sign: 1}
+  {id:"j5", nm:"Poignet — rotation",   col:"--j5", min:0, max:180, val:90, ref: 5, sign: 1}
 ];
 function gAng(J, servo){ return J.sign * ((servo === undefined ? J.val : servo) - J.ref); }
 
