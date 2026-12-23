@@ -39,6 +39,10 @@ __pycache__/
 *.csv
 bras_molettes.json
 !cartes_wurth.txt
+# Catalogue des 486 series : c'est une donnee du projet, pas un
+# dechet. Sans cette ligne, *.csv l'exclut en silence et le
+# trieur ne reconnait plus que les alias.
+!series_wurth.csv
 !bras_lanceur.py
 !test_rails.py
 !test_servo.py
