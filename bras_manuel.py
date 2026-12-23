@@ -34,6 +34,11 @@ from bras_ik import Bras
 REPOS = [90.0, 180.0, 0.0, 0.0, 90.0]
 PINCE_REPOS = 20.0
 PERIODE = 0.03          # 33 poses par seconde au plus
+# Le firmware relache les servos apres WATCHDOG_MS = 1500 ms de silence :
+# un servo sans signal est mou, et le bras retombe des qu'on cesse de
+# bouger un curseur. On reemet donc la pose courante a intervalle sur,
+# meme si elle n'a pas change.
+RAFRAICHIR = 0.5
 
 
 def main() -> int:
@@ -83,6 +88,11 @@ def main() -> int:
             time.sleep(PERIODE)
             c = vis.commande()
             if not c:
+                # Personne n'a encore touche un curseur : on tient quand
+                # meme la pose de repos, sinon le watchdog la relache.
+                if servo and time.time() - derniere > RAFRAICHIR:
+                    servo.envoyer(pose)
+                    derniere = time.time()
                 continue
             recues += 1
             if recues == 1:
@@ -109,7 +119,7 @@ def main() -> int:
             except Exception as e:
                 print("ouverture ignoree : %s" % e)
 
-            if demande == pose and abs(derniere) > 0:
+            if demande == pose and time.time() - derniere < RAFRAICHIR:
                 continue
             pose = demande
             if time.time() - derniere > 2.0:
