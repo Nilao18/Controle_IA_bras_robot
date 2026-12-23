@@ -293,6 +293,16 @@ REGLAGES = {
     # Fenetre du double clic, mesuree d'une reouverture a l'autre.
     "clic_double_s": 0.90,
 
+    # Controle fin : poing ferme, puis index seul tendu, puis main rouverte.
+    # Tout le champ de la camera ne commande plus que `fin_course_mm`, dans
+    # les trois directions. Les doigts sont lus separement, sur la meme
+    # echelle que ci-dessus : environ 2 tendu, environ 1 replie. L'index doit
+    # etre TENU, sinon une main qui se rouvre par l'index passerait en fin.
+    "fin_course_mm": 50.0,
+    "fin_index_mini": 1.55,
+    "fin_autres_maxi": 1.40,
+    "fin_tenu_s": 0.30,
+
     # Fin de fermeture de la pince. On la lit dans le firmware : la pince est
     # arrivee quand sa position n'avance plus. Un delai fixe supposait une
     # vitesse, donc une version du sketch, et ignorait le capteur de prise
@@ -1353,7 +1363,9 @@ class Main:
         if dist is None:
             return None
         self.etendue = _etendue_doigts(lm, w, h, a)
+        index, autres = _index_et_autres(lm, w, h, a)
         return {"x": cx, "y": cy, "taille": taille, "pince": pince,
+                "index": index, "autres": autres,
                 "etendue": self.etendue,
                 "distance": dist}
 
@@ -1719,6 +1731,15 @@ def _etendue_doigts(lm, w, h, travee):
     return d / travee
 
 
+def _index_et_autres(lm, w, h, travee):
+    """Allongement de l'index, et moyenne des trois doigts suivants."""
+    if not travee:
+        return None, None
+    d = [math.hypot((lm[k].x - lm[0].x) * w, (lm[k].y - lm[0].y) * h) / travee
+         for k in (8, 12, 16, 20)]
+    return d[0], sum(d[1:]) / 3.0
+
+
 class Clic:
     """Compte les clics de poing : poing ferme PUIS rouvert.
 
@@ -1816,6 +1837,8 @@ class Gestes:
         pince arrivee fermee     le pilotage est rendu
         nouveau clic de poing    le pilotage est rendu
         double clic              repos ; un clic en sort
+        poing puis index tendu   controle fin, une fois la main rouverte
+        clic en controle fin     pilotage normal ; la pince, elle, n'en sort pas
 
     Le poing et le pincement partagent le meme indicateur : fermer la main
     rapproche le pouce de l'index, et a la reouverture ils sont encore
@@ -1836,6 +1859,11 @@ class Gestes:
         self.suspendu = False    # main en train de se fermer
         self.tient = False       # maintien demande par un clic
         self.repos = False
+        self.fin = False         # controle fin actif
+        self.fin_neuf = False    # origine de la zone fine a (re)prendre
+        self.index_vu = False    # index tendu reconnu, main pas encore rouverte
+        self.index_depuis = None
+        self.index_perdu = None
         self.fermeture = None    # debut de la fermeture de pince en cours
         self.verrou = False      # pince gardee depuis le dernier poing
         self.arme = False        # main rouverte depuis : un pincement compte
@@ -1848,7 +1876,31 @@ class Gestes:
         return (self.poing or self.suspendu or self.tient
                 or self.fermeture is not None)
 
-    def lire(self, etendue, t, r):
+    def _lire_index(self, index, autres, t, r):
+        """Index seul tendu, poing encore ferme par ailleurs. Rend True a
+        l'instant ou le geste est reconnu."""
+        if index is None or autres is None or self.repos:
+            return False
+        if index >= r["fin_index_mini"] and autres <= r["fin_autres_maxi"]:
+            self.index_perdu = None
+            if self.index_depuis is None:
+                self.index_depuis = t
+            if not self.index_vu and t - self.index_depuis >= r["fin_tenu_s"]:
+                self.index_vu = True
+                return True
+            return False
+        self.index_depuis = None
+        # index replie sans avoir rouvert la main : on renonce
+        if self.index_vu and index < r["veille_poing"]:
+            if self.index_perdu is None:
+                self.index_perdu = t
+            elif t - self.index_perdu >= r["veille_tenu_s"]:
+                self.index_vu, self.index_perdu = False, None
+        else:
+            self.index_perdu = None
+        return False
+
+    def lire(self, etendue, t, r, index=None, autres=None):
         """Met l'etat a jour. Rend un message a afficher, ou None."""
         if etendue is None:
             return None
@@ -1865,12 +1917,20 @@ class Gestes:
                 self.poing = True
                 self.verrou_avant = (self.verrou, self.arme)
                 self.verrou, self.arme = True, False
-            return None
+                self.index_vu, self.index_depuis = False, None
+                self.index_perdu = None
+        if self.poing and self._lire_index(index, autres, t, r):
+            return "index : rouvre la main pour le controle fin"
         if not self.poing or etendue <= r["veille_paume"]:
             return None
 
         # la main vient de se rouvrir
         self.poing = False
+        if self.index_vu:
+            self.index_vu = False
+            self.clic.dernier_clic = -1e9    # ce poing n'est pas un clic
+            self.fin, self.fin_neuf, self.tient = True, True, False
+            return "controle fin : tout le champ sur %.0f mm" % r["fin_course_mm"]
         if evenement is None:
             # poing trop bref pour etre voulu : comme s'il n'avait pas eu lieu
             self.verrou, self.arme = self.verrou_avant
@@ -1878,10 +1938,14 @@ class Gestes:
         if evenement == "double":
             self.repos, self.tient, self.fermeture = True, False, None
             self.ouverture, self.automate.ouverte = r["pince_repos_mm"], True
+            self.fin = False
             return "double clic : bras au repos"
         if self.repos:
             self.repos = self.tient = False
             return "clic : reprise du pilotage"
+        if self.fin:
+            self.fin = self.tient = False
+            return "clic : retour au pilotage normal"
         self.tient = not self.tient
         return ("clic : bras maintenu, pince pilotable" if self.tient
                 else "clic : bras rendu au pilotage")
@@ -1907,7 +1971,7 @@ class Gestes:
         return v
 
     def pince_fermee(self):
-        """Les mors sont arrives : le pilotage est rendu."""
+        """Les mors sont arrives : le pilotage est rendu, fin ou normal."""
         self.fermeture, self.tient = None, False
 
 
@@ -1975,6 +2039,41 @@ def commandes_cartesien(m: dict, cal: dict, r: dict, pince=None):
 
     ouverture = (pince or _PINCE)(m["pince"], cal, r)
     return av, lat, ouverture, 1000.0 * dist
+
+
+class ZoneFine:
+    """Tout le champ de la camera ramene a quelques centimetres.
+
+    On part des memes commandes filtrees que le pilotage normal et on n'en
+    garde que l'ECART depuis l'entree, reduit a la course voulue. Sens,
+    miroir, filtres et correction de perspective sont donc les memes, et le
+    bras ne bouge pas a l'entree, ou que soit la main dans l'image.
+    """
+
+    def __init__(self, av, lat, z, main, course_z):
+        self.av, self.lat, self.z = av, lat, z      # position du bras
+        self.main = main                            # commandes a l'entree
+        self.course_z = max(course_z, 1.0)
+        self.rayon = math.hypot(av, lat)
+        self.angle = math.degrees(math.atan2(lat, av))
+
+    def __call__(self, av, lat, z, r):
+        c = r["fin_course_mm"]
+        d_av = (av - self.main[0]) * c / max(abs(r["av_max"] - r["av_min"]), 1.0)
+        d_lat = (lat - self.main[1]) * c / max(2.0 * abs(r["lat_amplitude"]), 1.0)
+        d_z = (z - self.main[2]) * c / self.course_z
+        if not r["cartesien"]:
+            # en polaire, avancer la main allonge le bras dans SA direction
+            a = math.radians(self.angle)
+            d_av, d_lat = (d_av * math.cos(a) - d_lat * math.sin(a),
+                           d_av * math.sin(a) + d_lat * math.cos(a))
+        # memes limites que le pilotage normal, elargies au point de depart
+        # pour ne pas creer de saut s'il se trouve juste au bord
+        bornes = dict(r, r_min=min(r["r_min"], self.rayon),
+                      r_max=max(r["r_max"], self.rayon),
+                      base_amplitude=max(r["base_amplitude"], abs(self.angle)))
+        av, lat, rayon, angle = rabattre(self.av + d_av, self.lat + d_lat, bornes)
+        return av, lat, rayon, angle, self.z + d_z
 
 
 def rabattre(av: float, lat: float, r: dict):
@@ -3093,6 +3192,8 @@ def principal(args) -> int:
     envoyes = None
     bornes_axes = [(ax["min"], ax["max"]) for ax in b.axes[:5]]
     gestes = Gestes()
+    zone = None             # controle fin : origine et reduction
+    zone_z = (0.0, 1.0)     # course verticale au point d'entree
     etape = None            # repli : None a preparer, pose = montee, False
     tenue = None            # pose servo maintenue, None = pilotage
     pince_vue = []          # dernieres positions lues pendant une fermeture
@@ -3303,7 +3404,8 @@ def principal(args) -> int:
             derniere_main = t
             t_cmd = time.time()
 
-            message = gestes.lire(m.get("etendue"), t, r)
+            message = gestes.lire(m.get("etendue"), t, r,
+                                  m.get("index"), m.get("autres"))
             if message:
                 print("  " + message)
             if gestes.repos:
@@ -3321,7 +3423,28 @@ def principal(args) -> int:
                 continue
             etape = None
 
-            if r["cartesien"]:
+            if gestes.fin:
+                # Memes commandes que le pilotage normal, puis reduites.
+                av, lat, co, dmm = commandes_cartesien(m, cal, r, gestes.pince)
+                distances.append(dmm)
+                av, lat, co = f_av(av, t), f_lat(lat, t), f_p(co, t)
+                if gestes.fin_neuf or zone is None:
+                    p = b.fk(sortie if sortie is not None else r["pose_repliee"])
+                    av0, lat0 = b.base[0] - p["x"], b.base[1] - p["y"]
+                    bas, haut = bornes_hauteur(table, math.hypot(av0, lat0))
+                else:
+                    bas, haut = zone_z
+                sens = (haut, bas) if r["z_sens"] > 0 else (bas, haut)
+                cz = f_z(_interp(m["y_corr"], r["y_min"], r["y_max"], *sens), t)
+                if gestes.fin_neuf or zone is None:
+                    zone_z = (bas, haut)
+                    zone = ZoneFine(av0, lat0, p["z"], (av, lat, cz), haut - bas)
+                    gestes.fin_neuf = False
+                av, lat, cr, angle, cz = zone(av, lat, cz, r)
+                cb = 90.0 + angle
+                bas, haut = bornes_hauteur(table, cr)
+                cz = _borne(cz, min(bas, zone.z), max(haut, zone.z))
+            elif r["cartesien"]:
                 av, lat, co, dmm = commandes_cartesien(m, cal, r,
                                                         gestes.pince)
                 distances.append(dmm)
@@ -3487,11 +3610,16 @@ def principal(args) -> int:
                                     "y corrige": round(m.get("y_corr", m["y"]), 3),
                                     "doigts": (round(m["etendue"], 2)
                                                if m.get("etendue") else "-"),
+                                    "index / autres": (
+                                        "%.2f / %.2f" % (m["index"], m["autres"])
+                                        if m.get("index") else "-"),
                                     "distance_mm": round(1000 * m["distance"]),
                                     "R_mm": round(cr), "Z_mm": round(cz),
                                     "base_deg": round(cb, 1),
                                     "pince_mm": round(co),
-                                    "bras": ("FIGE" if gestes.fige
+                                    "bras": ("INDEX OK, ouvre" if gestes.index_vu
+                                             else "FIGE" if gestes.fige
+                                             else "FIN" if gestes.fin
                                              else "pilote"),
                                     "cos": round(main.cos_t or 0, 2),
                                     "images_s": round(n / max(t - t0, 1e-3), 1),
@@ -3526,6 +3654,7 @@ def principal(args) -> int:
                       f"  cos {main.cos_t or 0:.2f}"
                       f"  expo {main.reglages_expo}"
                       f"{'  FIGE' if gestes.fige else ''}"
+                      f"{'  FIN' if gestes.fin else ''}"
                       )
                 k = max(cum["n"], 1)
                 tour = 1000.0 * cum["tour"] / k
