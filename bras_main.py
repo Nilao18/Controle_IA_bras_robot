@@ -241,6 +241,13 @@ REGLAGES = {
     "r_min": 110.0, "r_max": 310.0,
     "r_sens": 1,          # 1 : main proche de la camera = bras tendu
 
+    # Miroir : 0 = pilotage par derriere (on se place derriere le bras, on
+    # regarde dans le meme sens que lui), 1 = pilotage par devant (on lui
+    # fait face). Face a face, gauche et droite s'echangent, et avancer la
+    # main vers le bras correspond a l'eloigner de la camera : le miroir
+    # retourne donc le lateral ET la profondeur d'un seul coup.
+    "miroir": 0.0,
+
     # --- pilotage cartesien, mode alternatif --------------------------
     # 0 = polaire : la profondeur commande le rayon, donc le bras s'allonge
     #     dans la direction ou il pointe deja. "Avancer la main" ne veut pas
@@ -376,7 +383,7 @@ MOLETTES = ("deprojection", "cartesien",
             "zone_morte_deg", "vitesse_max_deg_s", "base_amplitude",
             "r_min", "r_max", "av_min", "av_max", "lat_amplitude",
             "lissage_ms", "ancre_coupure", "periode_vue_s",
-            "redressement", "pince_binaire",
+            "redressement", "pince_binaire", "miroir",
             "veille_poing", "veille_paume",
             "pince_seuil_bas", "pince_seuil_haut",
             "rattrapage", "ancre_rattrapage", "acceleration", "pose_max",
@@ -1759,13 +1766,14 @@ def commandes(m: dict, cal: dict, r: dict, table=None, pince=None):
     mx, my = _deprojeter(m, r)
     m["x_corr"], m["y_corr"] = mx, my
 
-    base = r["base_centre"] + r["base_sens"] * _interp(
+    mir = -1.0 if r.get("miroir") else 1.0
+    base = r["base_centre"] + r["base_sens"] * mir * _interp(
         mx, r["x_min"], r["x_max"], -r["base_amplitude"], r["base_amplitude"])
 
     # distance en metres, issue de l'ajustement de pose : main pres de la
     # camera -> bras tendu. Aucune correction d'inclinaison a appliquer.
     dist = m["distance"]
-    if r["r_sens"] > 0:
+    if r["r_sens"] * mir > 0:
         rayon = _interp(dist, cal["d_loin"], cal["d_proche"],
                         r["r_min"], r["r_max"])
     else:
@@ -1803,10 +1811,11 @@ def commandes_cartesien(m: dict, cal: dict, r: dict, pince=None):
     mx, my = _deprojeter(m, r)
     m["x_corr"], m["y_corr"] = mx, my
 
-    lat = r["lat_sens"] * _interp(mx, r["x_min"], r["x_max"],
-                                  -r["lat_amplitude"], r["lat_amplitude"])
+    mir = -1.0 if r.get("miroir") else 1.0
+    lat = r["lat_sens"] * mir * _interp(mx, r["x_min"], r["x_max"],
+                                        -r["lat_amplitude"], r["lat_amplitude"])
     dist = m["distance"]
-    if r["r_sens"] > 0:
+    if r["r_sens"] * mir > 0:
         av = _interp(dist, cal["d_loin"], cal["d_proche"],
                      r["av_min"], r["av_max"])
     else:
