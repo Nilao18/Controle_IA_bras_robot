@@ -3014,6 +3014,7 @@ def principal(args) -> int:
     fige = False            # bras immobilise, pince toujours pilotable
     pose_figee = None       # (x, y, z) tenus pendant le gel
     ferme_depuis = None     # debut de la fermeture de pince en cours
+    co_hors_poing = None    # derniere ouverture commandee, poing exclu
     vitesses = [0.0] * 5    # etat de la rampe, en degres par seconde
     sortie = None           # derniere pose publiee
     sure = None             # derniere pose publiee sans collision
@@ -3178,6 +3179,20 @@ def principal(args) -> int:
             x = b.base[0] - av
             y = b.base[1] - lat
 
+            # LE POING NE COMMANDE PAS LA PINCE. Un poing ferme rapproche
+            # mecaniquement le pouce et l'index, donc l'indicateur d'ouverture
+            # s'effondre exactement comme sur un pincement volontaire : fermer
+            # la main pour arreter le bras fermait aussi la pince, et le gel
+            # qui en decoulait masquait le double clic. Pendant un poing, la
+            # pince garde donc la derniere ouverture commandee hors poing.
+            etendue = m.get("etendue")
+            poing = etendue is not None and etendue < r["veille_poing"]
+            if poing:
+                if co_hors_poing is not None:
+                    co = co_hors_poing
+            else:
+                co_hors_poing = co
+
             # Gel du bras. Deux causes : le clic de poing, et la fermeture
             # de pince. La seconde est automatique parce que c'est elle qui
             # genait : la pince met le temps de sa course a se fermer, et
@@ -3185,7 +3200,7 @@ def principal(args) -> int:
             # fermaient a cote de la piece. On immobilise donc le bras des
             # que la fermeture est commandee, et on ne le rend qu'une fois
             # les mors arrives en butee. La pince, elle, n'est jamais gelee.
-            if co <= 0.5:          # ouverture commandee nulle = pince fermee
+            if not poing and co <= 0.5:   # ouverture nulle = pince fermee
                 if ferme_depuis is None:
                     ferme_depuis = t
                     if not fige:
@@ -3196,7 +3211,7 @@ def principal(args) -> int:
                     fige, pose_figee = False, None
                     ferme_depuis = -1.0      # ferme, mais le gel est leve
                     print("  pince fermee : bras rendu au pilotage")
-            elif ferme_depuis is not None:
+            elif not poing and ferme_depuis is not None:
                 ferme_depuis = None          # la pince s'est rouverte
 
             if fige:
