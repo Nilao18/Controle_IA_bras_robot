@@ -301,11 +301,14 @@ _demande_fond = [False]
 _arret = [False]
 _dernier_clic = [""]
 _survol = [None]
-# Series dont la description est masquee. Vide au depart : la description
-# est montree partout, et un clic dans le cadre d'une piece la retire ou
-# la remet. On retient la SERIE et non la position : une piece deplacee
-# sur le plateau garde donc son reglage.
-_sans_desc = set()
+# Series dont l'etat d'affichage est INVERSE par rapport au defaut. Le
+# defaut depend du type : une carte porte peu de choses et sa description
+# a la place de s'etaler, un composant physique est pose au milieu du
+# plateau et la description y masquerait les voisins. D'ou carte = montree,
+# composant = cachee, et un clic dans le cadre inverse l'un ou l'autre.
+# On retient la SERIE et non la position : une piece deplacee sur le
+# plateau garde donc son reglage.
+_bascule = set()
 # Cadres affiches a la derniere image : (boite, serie), pour savoir sur
 # quoi le clic est tombe.
 _zones = []
@@ -850,14 +853,15 @@ def souris(evenement, x, y, drapeaux, param):
         # Hors bouton : un clic dans un cadre montre ou cache sa
         # description. On essaie les deux reperes, comme pour les boutons.
         for xi, yi in essais:
-            for (bx, by, bl, bh), serie in _zones:
+            for (bx, by, bl, bh), serie, defaut in _zones:
                 if serie and bx <= xi < bx + bl and by <= yi < by + bh:
-                    if serie in _sans_desc:
-                        _sans_desc.discard(serie)
+                    if serie in _bascule:
+                        _bascule.discard(serie)
                     else:
-                        _sans_desc.add(serie)
+                        _bascule.add(serie)
+                    montree = defaut != (serie in _bascule)
                     _dernier_clic[0] = "description %s : %s" % (
-                        serie, "masquee" if serie in _sans_desc else "montree")
+                        serie, "montree" if montree else "masquee")
                     return
         return
 
@@ -1110,11 +1114,17 @@ def main():
             resultats = []
             zones = []
 
-            def avec_description(boite, titre, couleur, detail, serie):
-                """Ajoute un cadre, sa description, et le rend cliquable."""
-                zones.append((boite, serie))
+            def avec_description(boite, titre, couleur, detail, serie,
+                                 defaut=True):
+                """Ajoute un cadre, sa description, et le rend cliquable.
+
+                `defaut` dit si la description se montre d'elle-meme : vrai
+                pour une carte, faux pour un composant physique, qu'elle
+                recouvrirait au milieu du plateau.
+                """
+                zones.append((boite, serie, defaut))
                 texte = ""
-                if serie and serie not in _sans_desc:
+                if serie and defaut != (serie in _bascule):
                     # Trois familles portent le nom imprime et non la
                     # serie du catalogue (MagI3C-FDSM, WR-CIRCM, WR-DC).
                     texte = lecteur.description(
@@ -1125,7 +1135,8 @@ def main():
                 x, y, l, h = q.boite
                 grand_mm = max(l, h) * clf.mm_par_px
                 texte, couleur, detail, serie = clf.juger(proba, grand_mm)
-                avec_description(q.boite, texte, couleur, detail, serie)
+                avec_description(q.boite, texte, couleur, detail, serie,
+                                 defaut=False)
 
             for q, ok, petit, grand, part in cartes:
                 if not ok:
