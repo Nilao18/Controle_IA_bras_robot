@@ -75,6 +75,11 @@ FICHIER_SERIES = _a_cote("series_wurth.csv")
 # Au-dela, on perd des bonnes lectures sans gagner en surete.
 MARGE_MINI = 0.08
 
+# Score au-dela duquel une lecture est tenue pour franche : on
+# n'essaie plus l'autre orientation, ce qui epargne un appel a
+# Tesseract, soit la moitie du cout de lecture d'une carte.
+CERTITUDE = 0.95
+
 # Motif d'un nom de serie Wurth : une ou deux majuscules apres le W, un
 # tiret, puis des groupes alphanumeriques separes par des tirets.
 MOTIF = re.compile(r"W[A-Z]{1,4}-[A-Z0-9]{2,}(?:-[A-Za-z0-9]{1,6})*")
@@ -175,6 +180,17 @@ def nettoyer(brut):
         for n in (1, 2, 3):                       # groupes de mots voisins
             for i in range(len(mots) - n + 1):
                 ajouter(" ".join(mots[i:i + n]))
+
+        # Les cartes impriment souvent un suffixe que le catalogue n'a
+        # pas : "WS-DESV-SMD" pour la serie WS-DESV, lue parfaitement
+        # mais rejetee a 0,64 parce que la distance est rapportee a la
+        # longueur du plus long. On propose donc les prefixes coupes aux
+        # tirets. Sans risque : aucune des 486 series n'est le prefixe
+        # d'une autre suivi d'un tiret.
+        for bout in list(candidats):
+            morceaux = bout.split("-")
+            for k in range(len(morceaux) - 1, 1, -1):
+                ajouter("-".join(morceaux[:k]))
 
         # Le logo WE est rouge lui aussi : le masque le retient et ses
         # lettres se collent au nom ("WWE-MPSB" pour WE-MPSB). On propose
@@ -379,7 +395,14 @@ def lire(img, piece, noms=None, alias=None):
     # tout. Elle a fait passer un "WE-MPSB" parfaitement lu a "nom
     # illisible". Le filtrage se fait de toute facon plus loin, par le
     # motif et la comparaison au catalogue.
+    # Tesseract coute ~113 ms par appel. L'essai a l'endroit puis a
+    # l'envers en faisait systematiquement deux, meme quand le premier
+    # avait rendu un nom certain : une carte lue a coup sur ne gagne
+    # rien a etre relue tete en bas. On s'arrete des que la lecture est
+    # franche, et on ne retourne l'image que si elle ne l'est pas.
     for demi_tour in (False, True):
+        if demi_tour and meilleur[0] and meilleur[2] >= CERTITUDE:
+            break
         vue = cv2.rotate(droite, cv2.ROTATE_180) if demi_tour else droite
         bande = texte_en_noir(vue[h0:h1, :])
         # psm 6 suppose un bloc de texte homogene, psm 11 cherche du texte
