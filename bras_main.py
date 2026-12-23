@@ -272,33 +272,52 @@ REGLAGES = {
     # raccourcissent pas pareil - donc viser une ouverture precise demandait
     # de tenir la main de face. Les seuils sont des fractions de la course
     # calibree ; ils sont distincts pour que la pince ne batte pas autour.
-    # Veille par geste : poing, paume ouverte, poing. L'indicateur est
-    # l'allongement des doigts rapporte a la taille de la paume - environ 2
-    # main ouverte, environ 1 poing ferme. Les deux seuils laissent entre eux
-    # une zone neutre ou l'automate n'avance pas : sans elle, une main a
-    # mi-chemin le ferait progresser au gre du bruit.
+    # Lecture du poing. L'indicateur est l'allongement des doigts rapporte a
+    # la taille de la paume - environ 2 main ouverte, environ 1 poing ferme.
+    # Les deux seuils laissent entre eux une zone neutre ou rien ne change
+    # d'etat : sans elle, une main a mi-chemin basculerait au gre du bruit.
     "veille_poing": 1.25,
     "veille_paume": 1.75,
-    "veille_tenu_s": 0.18,          # duree mini de chaque etat
-    "veille_fenetre_s": 3.0,        # duree maxi de toute la sequence
+    # En dessous, le poing est ignore. A 0,18 s il fallait quatre images de
+    # poing d'affilee et un double clic rapide n'etait pas vu.
+    "veille_tenu_s": 0.10,
 
-    # Fenetre du double clic de poing. Un clic fige le bras, deux le
-    # replient. Le premier clic fige TOUT DE SUITE, sans attendre de voir si
-    # un second arrive : figer est sans consequence, et attendre aurait
-    # rendu le geste mou. Le second clic leve le gel et replie.
-    "clic_double_s": 0.70,
+    # Main EN TRAIN de se fermer. Entre la main ouverte et le poing reconnu
+    # il s'ecoule un quart de seconde, pendant lequel la paume se deplace et
+    # le pouce rejoint l'index. Des que les doigts raccourcissent de cette
+    # valeur en moins de cette duree, bras et pince sont suspendus. Si aucun
+    # poing ne suit, la suspension expire d'elle-meme.
+    "fermeture_chute": 0.30,
+    "fermeture_fenetre_s": 0.40,
 
-    # Temps laisse a la pince pour atteindre sa butee de fermeture. On ne
-    # lit pas la position reelle du servo : on sait seulement ce qu'on lui a
-    # demande. A 480 deg/s la course complete (150 deg servo) prend 0,31 s ;
-    # on arrondit au-dessus pour que le bras ne reparte jamais avant que les
-    # mors aient serre.
+    # Fenetre du double clic, mesuree d'une reouverture a l'autre.
+    "clic_double_s": 0.90,
+
+    # Fin de fermeture de la pince. On la lit dans le firmware : la pince est
+    # arrivee quand sa position n'avance plus. Un delai fixe supposait une
+    # vitesse, donc une version du sketch, et ignorait le capteur de prise
+    # qui arrete les mors avant la butee. Le delai ne sert plus que sans
+    # servos ou si la lecture echoue.
     "pince_fermeture_s": 0.45,
+    "pince_fermeture_max_s": 3.0,
+
+    # Reemission de la derniere pose quand la boucle n'a rien de neuf a
+    # envoyer (main hors champ, cible inatteignable). Le firmware relache les
+    # servos apres 1,5 s de silence : le bras retombait des qu'on baissait la
+    # main.
+    "rafraichir_s": 0.30,
+
     # Pose de veille. L'epaule a ete relevee sur le bras le 22/12 :
     # ref 180 / sens +, donc servo 180 = repliee et servo 0 = tendue a
     # fond vers le bas, dans le couvercle. L'ancienne valeur (0) envoyait
     # le bras en collision des la mise en veille.
     "pose_repliee": (90.0, 180.0, 0.0, 0.0, 5.0),
+
+    # Sous cette hauteur, le repli passe d'abord par un point haut. En ligne
+    # directe depuis le niveau de la table, le poignet traversait le
+    # couvercle : 55 trajets fautifs sur 86 en simulation, aucun au-dessus.
+    "repli_z_direct": 60.0,
+    "repli_z_haut": 160.0,
 
     # Ecartement des mors au repos, en mm. Mi-course : la pince ne serre
     # rien, ne force sur aucune butee, et se voit ouverte d'un coup d'oeil.
@@ -1395,7 +1414,7 @@ def _recolter(main: Main, duree: float, bavard: bool = False,
     savoir pendant un balayage si la mesure suit vraiment la main.
     """
     v = {"taille": [], "pince": [], "y": [], "dist": [],
-         "tr_a": [], "tr_b": []}
+         "tr_a": [], "tr_b": [], "doigts": []}
     # entre deux etapes la main fait un grand bond volontaire : sans remise a
     # zero, la porte le prendrait pour une aberration
     main.porte.reset()
@@ -1414,6 +1433,8 @@ def _recolter(main: Main, duree: float, bavard: bool = False,
                 v["tr_a"].append(main.travee_a)
                 v["tr_b"].append(main.travee_b)
             v["pince"].append(m["pince"])
+            if m.get("etendue"):
+                v["doigts"].append(m["etendue"])
             v["y"].append(m["y"])
             v["dist"].append(m["distance"])
             if bavard and len(v["dist"]) % 3 == 0:
@@ -1518,6 +1539,7 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
         raise SystemExit("main non detectee - verifie l'eclairage et le cadrage")
     ref = _mediane(v["taille"])
     pince_ouverte = _mediane(v["pince"])
+    doigts_ouverts = _mediane(v["doigts"]) if v["doigts"] else None
     # C'est la seule pose ou la paume est franchement de face : elle fixe donc
     # les deux travees de reference, a partir desquelles la profondeur est
     # calculee ensuite.
@@ -1531,6 +1553,7 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
           "colle-les vraiment l'un contre l'autre, sans bouger la main")
     v = _recolter(main, duree, visu=visu, consigne=courante[0], ecran=ecran)
     pince_fermee = _mediane(v["pince"]) if len(v["pince"]) >= 5 else 0.25
+    doigts_pinces = _mediane(v["doigts"]) if v["doigts"] else None
 
     mini = REGLAGES["course_mini_m"]
     etape(3, "LE PLUS PRES : avance la main vers la camera",
@@ -1562,6 +1585,20 @@ def calibrer(main: Main, visu=None, ecran=None) -> dict:
     print("\n  taille de reference    : %.0f px" % ref)
     print("  pince                  : %.2f fermee a %.2f ouverte"
           % (pince_fermee, pince_ouverte))
+    if doigts_ouverts and doigts_pinces:
+        print("  doigts                 : %.2f main ouverte, %.2f en pincant"
+              % (doigts_ouverts, doigts_pinces))
+        # Ces deux valeurs decident si les gestes sont lisibles : une main
+        # ouverte doit depasser veille_paume, et un pincement rester
+        # au-dessus de veille_poing, sans quoi il passe pour un poing.
+        if doigts_ouverts <= REGLAGES["veille_paume"]:
+            print("  attention : main ouverte sous le seuil %.2f, la"
+                  " reouverture du poing ne sera pas vue."
+                  % REGLAGES["veille_paume"])
+        if doigts_pinces <= REGLAGES["veille_poing"]:
+            print("  attention : ton pincement est lu comme un poing"
+                  " (seuil %.2f). Garde les trois autres doigts tendus."
+                  % REGLAGES["veille_poing"])
     print("  profondeur pilotee     : %.0f mm (pres) a %.0f mm (loin)"
           % (1000 * d_proche, 1000 * d_loin))
     return {"ref": ref, "pince_ouverte": pince_ouverte,
@@ -1682,70 +1719,12 @@ def _etendue_doigts(lm, w, h, travee):
     return d / travee
 
 
-class Veille:
-    """Mise en veille par un geste : poing, paume ouverte, poing.
-
-    Un geste volontaire doit etre impossible a produire par accident. Une
-    seule paume ouverte arrive cent fois par session ; la sequence fermee -
-    ouverte - fermee, chaque etat tenu un instant et le tout dans une fenetre
-    de temps, ne se produit pas toute seule.
-
-    L'indicateur est l'allongement des doigts, et les deux seuils sont
-    separes : ce qui compte comme un poing et ce qui compte comme une paume
-    laissent entre eux une zone neutre ou rien ne progresse. Sans elle, une
-    main a mi-chemin ferait avancer l'automate au gre du bruit.
-    """
-
-    def __init__(self):
-        self.active = False
-        self.etape = 0          # 0 attente, 1 poing vu, 2 paume vue
-        self.depuis = 0.0       # debut de la sequence
-        self.tenu = 0.0         # depuis quand l'etat courant est tenu
-        self.dernier = None     # "poing", "paume" ou None
-        self.bascules = 0
-
-    def __call__(self, etendue, t, r):
-        if etendue is None:
-            return False
-        if etendue < r["veille_poing"]:
-            etat = "poing"
-        elif etendue > r["veille_paume"]:
-            etat = "paume"
-        else:
-            return False                     # zone neutre : rien ne bouge
-        if etat != self.dernier:
-            self.dernier, self.tenu = etat, t
-            return False
-        if t - self.tenu < r["veille_tenu_s"]:
-            return False                     # pas encore tenu assez longtemps
-
-        if self.etape and t - self.depuis > r["veille_fenetre_s"]:
-            self.etape = 0                   # trop lent : la sequence expire
-        if self.etape == 0 and etat == "poing":
-            self.etape, self.depuis = 1, t
-        elif self.etape == 1 and etat == "paume":
-            self.etape = 2
-        elif self.etape == 2 and etat == "poing":
-            self.etape = 0
-            self.dernier, self.tenu = None, t
-            self.active = not self.active
-            self.bascules += 1
-            return True
-        return False
-
-
 class Clic:
-    """Compte les fermetures de poing : une fige le bras, deux le replient.
+    """Compte les clics de poing : poing ferme PUIS rouvert.
 
-    Pourquoi un clic et pas un poing tenu. La pince est commandee par
-    l'ecart pouce-index, pas par le poing : les deux gestes sont distincts
-    et peuvent se suivre. Un poing FERME PUIS ROUVERT est un evenement net,
-    daté, qu'on peut compter ; un poing tenu se confondrait avec une main au
-    repos.
-
-    Le premier clic agit immediatement. On ne retarde pas son effet de la
-    duree du double clic : figer le bras ne coute rien et se defait, alors
-    qu'un geste qui repond 0,7 s plus tard ne se pilote pas.
+    Rend "clic" a chaque clic, et "double" si le precedent date de moins de
+    `clic_double_s`. Le premier n'est pas retarde pour attendre un eventuel
+    second : le bras est deja tenu depuis la fermeture du poing.
     """
 
     def __init__(self):
@@ -1758,7 +1737,7 @@ class Clic:
         self.clics = 0
 
     def __call__(self, etendue, t, r):
-        """Rend "fige", "repos", ou None. Un seul evenement par appel."""
+        """Rend "clic", "double", ou None. Un seul evenement par appel."""
         if etendue is None:
             return None
         if etendue < r["veille_poing"]:
@@ -1776,9 +1755,9 @@ class Clic:
                 self.valide = False
                 if t - self.dernier_clic <= r["clic_double_s"]:
                     self.dernier_clic, self.clics = -1e9, 0
-                    return "repos"
+                    return "double"
                 self.dernier_clic, self.clics = t, self.clics + 1
-                return "fige"
+                return "clic"
             return None
         if etat == "poing" and t - self.depuis >= r["veille_tenu_s"]:
             self.valide = True
@@ -1826,6 +1805,110 @@ class Pince:
 
 
 _PINCE = Pince()
+
+
+class Gestes:
+    """Ce que la main demande : piloter, maintenir, replier, pincer.
+
+        poing ferme              le bras se fige tout de suite, pince inchangee
+        main rouverte            le bras reste fige
+        pincer / ecarter         la pince suit, le bras reste fige
+        pince arrivee fermee     le pilotage est rendu
+        nouveau clic de poing    le pilotage est rendu
+        double clic              repos ; un clic en sort
+
+    Le poing et le pincement partagent le meme indicateur : fermer la main
+    rapproche le pouce de l'index, et a la reouverture ils sont encore
+    proches quand le poing n'est deja plus reconnu. Se contenter d'ignorer la
+    pince PENDANT le poing laissait donc passer une fausse fermeture juste
+    avant et juste apres. D'ou deux protections : la suspension des que les
+    doigts se replient vite, et le verrou, qui garde la pince dans son etat
+    apres un poing jusqu'a un vrai pincement - main d'abord rouverte, puis
+    pouce et index rejoints. Une piece tenue n'est ainsi pas lachee en
+    rouvrant la main : il faut pincer, puis ecarter.
+    """
+
+    def __init__(self, ouverture=43.0):
+        self.clic = Clic()
+        self.automate = Pince()
+        self.recents = []        # (instant, etendue) pour voir la chute
+        self.poing = False       # d'un poing reconnu a la main rouverte
+        self.suspendu = False    # main en train de se fermer
+        self.tient = False       # maintien demande par un clic
+        self.repos = False
+        self.fermeture = None    # debut de la fermeture de pince en cours
+        self.verrou = False      # pince gardee depuis le dernier poing
+        self.arme = False        # main rouverte depuis : un pincement compte
+        self.verrou_avant = (False, False)
+        self.ouverture = ouverture
+
+    @property
+    def fige(self):
+        """Le bras ne doit pas bouger."""
+        return (self.poing or self.suspendu or self.tient
+                or self.fermeture is not None)
+
+    def lire(self, etendue, t, r):
+        """Met l'etat a jour. Rend un message a afficher, ou None."""
+        if etendue is None:
+            return None
+        fenetre = t - r["fermeture_fenetre_s"]
+        self.recents = [x for x in self.recents if x[0] >= fenetre]
+        self.recents.append((t, etendue))
+        self.suspendu = (etendue < r["veille_paume"]
+                         and max(x[1] for x in self.recents) - etendue
+                         >= r["fermeture_chute"])
+
+        evenement = self.clic(etendue, t, r)
+        if etendue < r["veille_poing"]:
+            if not self.poing:
+                self.poing = True
+                self.verrou_avant = (self.verrou, self.arme)
+                self.verrou, self.arme = True, False
+            return None
+        if not self.poing or etendue <= r["veille_paume"]:
+            return None
+
+        # la main vient de se rouvrir
+        self.poing = False
+        if evenement is None:
+            # poing trop bref pour etre voulu : comme s'il n'avait pas eu lieu
+            self.verrou, self.arme = self.verrou_avant
+            return None
+        if evenement == "double":
+            self.repos, self.tient, self.fermeture = True, False, None
+            self.ouverture, self.automate.ouverte = r["pince_repos_mm"], True
+            return "double clic : bras au repos"
+        if self.repos:
+            self.repos = self.tient = False
+            return "clic : reprise du pilotage"
+        self.tient = not self.tient
+        return ("clic : bras maintenu, pince pilotable" if self.tient
+                else "clic : bras rendu au pilotage")
+
+    def pince(self, pr, cal, r):
+        """Ouverture demandee, en mm. Meme signature que Pince."""
+        if self.poing or self.suspendu:
+            return self.ouverture
+        if self.verrou:
+            plage = cal["pince_ouverte"] - cal["pince_fermee"]
+            if pr > cal["pince_fermee"] + r["pince_seuil_haut"] * plage:
+                self.arme = True
+            if (not self.arme
+                    or pr >= cal["pince_fermee"] + r["pince_seuil_bas"] * plage):
+                return self.ouverture
+            self.verrou = False          # pincement volontaire
+        v = self.automate(pr, cal, r)
+        if v > 0.5:
+            self.fermeture = None        # rouverte avant la butee
+        elif self.ouverture > 0.5:
+            self.fermeture = time.time()
+        self.ouverture = v
+        return v
+
+    def pince_fermee(self):
+        """Les mors sont arrives : le pilotage est rendu."""
+        self.fermeture, self.tient = None, False
 
 
 def commandes(m: dict, cal: dict, r: dict, table=None, pince=None):
@@ -3009,12 +3092,12 @@ def principal(args) -> int:
 
     envoyes = None
     bornes_axes = [(ax["min"], ax["max"]) for ax in b.axes[:5]]
-    veille = Veille()       # mise en veille par geste
-    clic = Clic()           # poing clique : une fois fige, deux fois replie
-    fige = False            # bras immobilise, pince toujours pilotable
-    pose_figee = None       # (x, y, z) tenus pendant le gel
-    ferme_depuis = None     # debut de la fermeture de pince en cours
-    co_hors_poing = None    # derniere ouverture commandee, poing exclu
+    gestes = Gestes()
+    etape = None            # repli : None a preparer, pose = montee, False
+    tenue = None            # pose servo maintenue, None = pilotage
+    pince_vue = []          # dernieres positions lues pendant une fermeture
+    dernier_envoi = 0.0
+    n_moy = 1
     vitesses = [0.0] * 5    # etat de la rampe, en degres par seconde
     sortie = None           # derniere pose publiee
     sure = None             # derniere pose publiee sans collision
@@ -3042,6 +3125,120 @@ def principal(args) -> int:
     prochaine_vue = 0.0
     prochaine_molette = 0.0
 
+    def envoyer(pose, ouverture_mm=None):
+        nonlocal dernier_envoi
+        if moteurs:
+            moteurs.envoyer(pose)
+            if ouverture_mm is not None:
+                moteurs.pince_mm(ouverture_mm)
+            dernier_envoi = time.time()
+
+    def pose_a_tenir(ouverture_mm):
+        """La pose ou le bras peut s'arreter maintenant.
+
+        Et non la derniere consigne : bride a 25 %, le bras reel est en
+        retard sur elle et continuerait d'avancer apres le poing. On part
+        donc de la position lue dans le firmware, a laquelle on ajoute au
+        plus la distance de freinage v2/2a, vers la consigne. Sans elle le
+        bras depasserait le point puis reviendrait en arriere.
+        """
+        consigne = list(sortie) if sortie is not None else None
+        try:
+            reelle = [float(v) for v in moteurs.lire_tout()[:5]]
+            if len(reelle) < 5 or min(reelle) < 0.0:
+                raise ValueError("position illisible")
+        except Exception as e:
+            if moteurs:
+                print("  position du bras non lue (%s) : consigne tenue" % e)
+            return consigne or list(r["pose_repliee"])
+        if consigne is None:
+            return reelle
+        k = _borne(args.vitesse, 0.05, 1.0)
+        pose = []
+        for c, x, v, a in zip(consigne, reelle, r["vitesses_max_deg_s"],
+                              r["accelerations_deg_s2"]):
+            frein = k * v * v / (2.0 * a)
+            pose.append(x + _borne(c - x, -frein, frein))
+        if filtre is not None and filtre(pose, ouverture_mm) is not None:
+            return reelle
+        return pose
+
+    def pince_arrivee(t):
+        """Vrai quand les mors n'avancent plus."""
+        ecoule = t - gestes.fermeture
+        if moteurs:
+            try:
+                pince_vue.append(float(moteurs.lire(5)))
+                # 0,2 s : le temps que l'ordre parte et que les mors demarrent
+                return (ecoule >= r["pince_fermeture_max_s"]
+                        or (ecoule >= 0.2 and len(pince_vue) >= 3
+                            and max(pince_vue[-3:]) - min(pince_vue[-3:]) < 0.5))
+            except Exception:
+                pass
+        return ecoule >= r["pince_fermeture_s"]
+
+    def position_bras():
+        """Position lue dans le firmware, ou la consigne sans servos."""
+        if moteurs:
+            return [float(v) for v in moteurs.lire_tout()[:5]]
+        return list(envoyes) if envoyes is not None else None
+
+    def point_haut():
+        """Pose a rejoindre avant de replier. False si le repli est direct,
+        None si aucune n'est atteignable."""
+        depart = position_bras()
+        if depart is None:
+            return False
+        p = b.fk(depart)
+        if p["z"] >= r["repli_z_direct"]:
+            return False
+        monte = Resolveur(b, filtre, r["tolerance_pince"])
+        monte.precedent = depart
+        for f in (1.0, 0.9, 0.8, 0.7, 0.6):
+            sol, _ = monte(b.base[0] + f * (p["x"] - b.base[0]),
+                           b.base[1] + f * (p["y"] - b.base[1]),
+                           r["repli_z_haut"])
+            if sol is not None:
+                return list(sol.servos)
+        return None
+
+    def replier(t):
+        """Un pas vers la pose de repos, avec ou sans main dans le champ."""
+        nonlocal envoyes, vitesses, sortie, recents, t_commande, tenue, etape
+        try:
+            if etape is None:
+                etape = point_haut()
+                if etape is None:
+                    print("  repos refuse : pas de degagement vers le haut")
+                    gestes.repos, gestes.tient = False, True
+                    return
+            elif etape and max(abs(p - q) for p, q in
+                               zip(position_bras(), etape)) < 5.0:
+                etape = False
+        except Exception as e:
+            # sans savoir ou est le bras, on ne lance pas le repli
+            print("  position du bras non lue (%s), repos en attente" % e)
+            return
+        vise = list(etape or r["pose_repliee"])
+        dt_cmd = _borne(t - t_commande, r["pas_mini_s"], r["pas_maxi_s"])
+        t_commande = t
+        if envoyes is None:
+            envoyes, vitesses = list(vise), [0.0] * len(vise)
+        else:
+            g = r["vitesse_max_deg_s"]
+            vmax = [min(g, v) for v in r["vitesses_max_deg_s"]]
+            amax = (list(r["accelerations_deg_s2"]) if r["acceleration"]
+                    else [0.0] * len(vmax))
+            envoyes, vitesses = _rampe(vise, envoyes, vitesses, dt_cmd,
+                                       vmax, amax, bornes_axes)
+        sortie, recents, tenue = list(envoyes), [], None
+        if visu:
+            visu.publier(sortie, ouverture=r["pince_repos_mm"],
+                         source="veille")
+        # La pince aussi prend sa pose de repos : a mi-course, elle ne pince
+        # rien et ne force pas sur ses butees.
+        envoyer(sortie, r["pince_repos_mm"])
+
     print("\nen route. Ctrl+C pour arreter.\n")
     try:
         while True:
@@ -3066,7 +3263,15 @@ def principal(args) -> int:
                     print("\narret demande depuis la page")
                     break
 
+            # Tenir la pose meme sans rien de neuf a envoyer, sinon le watchdog
+            # relache les servos et le bras retombe.
+            if (sortie is not None
+                    and time.time() - dernier_envoi > r["rafraichir_s"]):
+                envoyer(sortie)
+
             if m is None:
+                if gestes.repos:
+                    replier(t)
                 # Pas de main dans l'image : c'est le seul moment ou la
                 # luminosite mesure vraiment la piece et non la paume.
                 if (main.image is not None
@@ -3098,63 +3303,27 @@ def principal(args) -> int:
             derniere_main = t
             t_cmd = time.time()
 
-            geste = clic(m.get("etendue"), t, r)
-            if geste == "repos":
-                veille.active = not veille.active
-                fige, pose_figee = False, None
-                print("  double clic : %s" % ("bras replie" if veille.active
-                                              else "reprise du pilotage"))
-            elif geste == "fige":
-                if veille.active:
-                    veille.active = False    # un clic reveille aussi
-                    fige, pose_figee = False, None
-                    print("  clic : reprise du pilotage")
-                elif fige:
-                    fige, pose_figee = False, None
-                    print("  clic : bras rendu au pilotage")
-                else:
-                    fige, pose_figee = True, None
-                    # Si la pince est deja fermee, sa fermeture est derriere
-                    # nous : elle ne doit pas lever le gel qu'on vient de
-                    # poser. Il faudra rouvrir puis refermer, ou recliquer.
-                    if ferme_depuis is not None:
-                        ferme_depuis = -1.0
-                    print("  clic : bras fige, pince toujours pilotable")
-            if veille.active:
-                # Repliee et sourde : on ne suit plus la main, mais la boucle
-                # continue de tourner - il faut bien voir le geste de reveil.
-                # La rampe amene le bras a la pose repliee sans a-coup, et la
-                # cinematique inverse n'a rien a faire ici.
-                vise = list(r["pose_repliee"])
-                dt_cmd = _borne(t - t_commande, r["pas_mini_s"], r["pas_maxi_s"])
-                t_commande = t
-                if envoyes is None:
-                    envoyes, vitesses = list(vise), [0.0] * len(vise)
-                else:
-                    g = r["vitesse_max_deg_s"]
-                    vmax = [min(g, v) for v in r["vitesses_max_deg_s"]]
-                    amax = (list(r["accelerations_deg_s2"]) if r["acceleration"]
-                            else [0.0] * len(vmax))
-                    envoyes, vitesses = _rampe(vise, envoyes, vitesses, dt_cmd,
-                                               vmax, amax, bornes_axes)
-                sortie = list(envoyes)
-                recents = []
-                if visu:
-                    visu.publier(sortie, ouverture=r["pince_repos_mm"],
-                                 source="veille")
-                if moteurs:
-                    moteurs.envoyer(sortie)
-                    # La pince aussi prend sa pose de repos : a mi-course,
-                    # elle ne pince rien et ne force pas sur ses butees.
-                    try:
-                        moteurs.pince_mm(r["pince_repos_mm"])
-                    except Exception:
-                        pass
-                    moteurs.pince_mm(0.0)
+            message = gestes.lire(m.get("etendue"), t, r)
+            if message:
+                print("  " + message)
+            if gestes.repos:
+                # Repliee et sourde : on ne suit plus la main, mais on
+                # continue de la lire, il faut bien voir le geste de reveil.
+                replier(t)
+                f_p.x = r["pince_repos_mm"]   # reprise sans a-coup de pince
+                if fil_vue is not None and t > prochaine_vue:
+                    prochaine_vue = t + r["periode_vue_s"]
+                    fil_vue.poser(main.image, main.reperes,
+                                  {"bras": "repos",
+                                   "doigts": (round(m["etendue"], 2)
+                                              if m.get("etendue") else "-")},
+                                  None, sortie, r["pince_repos_mm"], sortie)
                 continue
+            etape = None
 
             if r["cartesien"]:
-                av, lat, co, dmm = commandes_cartesien(m, cal, r)
+                av, lat, co, dmm = commandes_cartesien(m, cal, r,
+                                                        gestes.pince)
                 distances.append(dmm)
                 av, lat, co = f_av(av, t), f_lat(lat, t), f_p(co, t)
                 av, lat, cr, angle = rabattre(av, lat, r)
@@ -3168,7 +3337,8 @@ def principal(args) -> int:
                     cz = _interp(m["y_corr"], r["y_min"], r["y_max"], bas, haut)
                 cz = _borne(f_z(cz, t), bas, haut)
             else:
-                cb, cr, cz, co, dmm = commandes(m, cal, r, table)
+                cb, cr, cz, co, dmm = commandes(m, cal, r, table,
+                                                gestes.pince)
                 distances.append(dmm)
                 cb, cr, cz, co = (f_base(cb, t), f_r(cr, t),
                                   f_z(cz, t), f_p(co, t))
@@ -3179,145 +3349,131 @@ def principal(args) -> int:
             x = b.base[0] - av
             y = b.base[1] - lat
 
-            # LE POING NE COMMANDE PAS LA PINCE. Un poing ferme rapproche
-            # mecaniquement le pouce et l'index, donc l'indicateur d'ouverture
-            # s'effondre exactement comme sur un pincement volontaire : fermer
-            # la main pour arreter le bras fermait aussi la pince, et le gel
-            # qui en decoulait masquait le double clic. Pendant un poing, la
-            # pince garde donc la derniere ouverture commandee hors poing.
-            etendue = m.get("etendue")
-            poing = etendue is not None and etendue < r["veille_poing"]
-            if poing:
-                if co_hors_poing is not None:
-                    co = co_hors_poing
+            if gestes.fermeture is None:
+                pince_vue.clear()
+            elif pince_arrivee(t):
+                gestes.pince_fermee()
+                pince_vue.clear()
+                print("  pince fermee : bras rendu au pilotage")
+
+            # Bras maintenu. On tient une pose SERVO, sans repasser par la
+            # cinematique : c'est la seule facon de garantir qu'il ne bouge
+            # pas. Les etats du lissage sont ramenes sur elle, pour repartir
+            # de la sans a-coup.
+            if gestes.fige:
+                if tenue is None:
+                    tenue = pose_a_tenir(co)
+                sortie = list(tenue)
+                envoyes, vitesses = list(tenue), [0.0] * len(tenue)
+                recents, sure = [], list(tenue)
+                t_commande, trou, ecart = t, 0, 0.0
+                cible_vue = list(tenue)
+                n_ik += 1
+                t_out = time.time()
+                cum["cmd"] += t_out - t_cmd
+                cum["nik"] += 1
             else:
-                co_hors_poing = co
-
-            # Gel du bras. Deux causes : le clic de poing, et la fermeture
-            # de pince. La seconde est automatique parce que c'est elle qui
-            # genait : la pince met le temps de sa course a se fermer, et
-            # pendant ce temps la main continue de bouger - les mors se
-            # fermaient a cote de la piece. On immobilise donc le bras des
-            # que la fermeture est commandee, et on ne le rend qu'une fois
-            # les mors arrives en butee. La pince, elle, n'est jamais gelee.
-            if not poing and co <= 0.5:   # ouverture nulle = pince fermee
-                if ferme_depuis is None:
-                    ferme_depuis = t
-                    if not fige:
-                        fige, pose_figee = True, None
-                        print("  pince : fermeture, bras fige")
-                elif (fige and ferme_depuis >= 0.0
-                      and t - ferme_depuis >= r["pince_fermeture_s"]):
-                    fige, pose_figee = False, None
-                    ferme_depuis = -1.0      # ferme, mais le gel est leve
-                    print("  pince fermee : bras rendu au pilotage")
-            elif not poing and ferme_depuis is not None:
-                ferme_depuis = None          # la pince s'est rouverte
-
-            if fige:
-                if pose_figee is None:
-                    pose_figee = (x, y, cz)
-                x, y, cz = pose_figee
-
-            t_ik = time.time()
-            sol, ecart = resoudre(x, y, cz)
-            t_out = time.time()
-            cum["cmd"] += t_ik - t_cmd
-            cum["ik"] += t_out - t_ik
-            cum["nik"] += 1
-            if sol is None:
-                trou += 1
-                trous["ik"] += 1
-                continue
-            n_ik += 1
-            if trou:
-                trous["n"] += 1
-                trous["cumul"] += trou
-                trous["max"] = max(trous["max"], trou)
-                if trou >= 3:
-                    trous["longs"] += 1
-                trou = 0
-            dt_cmd = _borne(t - t_commande, r["pas_mini_s"], r["pas_maxi_s"])
-            t_commande = t
-            # zone morte et rattrapage d'abord, sur une vitesse volontairement
-            # large : c'est la rampe qui limite ensuite, par axe
-            vise = _limiter(sol.servos, envoyes, 1e6,
-                            r["zone_morte_deg"], r["rattrapage"])
-            if envoyes is None:
-                envoyes, vitesses = list(vise), [0.0] * len(vise)
-            else:
-                g = r["vitesse_max_deg_s"]
-                vmax = [min(g, v) for v in r["vitesses_max_deg_s"]]
-                amax = (list(r["accelerations_deg_s2"]) if r["acceleration"]
-                        else [0.0] * len(vmax))
-                envoyes, vitesses = _rampe(vise, envoyes, vitesses, dt_cmd,
-                                           vmax, amax, bornes_axes)
-            # Moyenne glissante sur un NOMBRE d'images, ce nombre etant
-            # deduit de la cadence pour que le retard reste le meme quand
-            # elle change.
-            #
-            # Ce qui se voit comme une saccade n'est pas le bruit residuel
-            # mais le PAS d'une image a l'autre, et les deux ne vont pas
-            # ensemble. Une moyenne sur trois images etale chaque variation
-            # de la consigne sur trois images : le pas vaut un tiers de
-            # l'ecart. Un filtre du premier ordre de meme attenuation de
-            # bruit deplace la sortie de la MOITIE de l'ecart d'un coup -
-            # 0,142 degre de pas contre 0,118, mesure sur consigne immobile
-            # a 17 img/s. Le bruit residuel, lui, est identique : c'est en ne
-            # regardant que lui qu'on se trompe de filtre.
-            #
-            # La cadence est lissee avant d'en deduire le nombre d'images.
-            # Calcule sur l'intervalle brut, ce nombre basculerait entre deux
-            # et trois a chaque gigue, et la bascule se verrait a son tour.
-            dt_lisse += 0.05 * (dt_cmd - dt_lisse)
-            n_moy = _borne(round(2.0 * r["lissage_ms"] / 1000.0 / dt_lisse) + 1,
-                           1, 32)
-            recents.append(list(envoyes))
-            del recents[:-int(n_moy)]
-            sortie = [sum(p[i] for p in recents) / len(recents)
-                      for i in range(len(envoyes))]
-            # Dernier mot au controle de collision, sur la pose REELLEMENT
-            # envoyee. La cinematique ne validait que sa propre solution, et
-            # trois etages de lissage passaient apres elle : zone morte,
-            # rampe, moyenne glissante. Chacun deplace la pose de l'ordre de
-            # son reglage - un demi-degre de seuil vaut deux a trois
-            # millimetres de hauteur - alors qu'au ras du plateau il ne
-            # reste qu'un millimetre de marge. D'ou des heurts `mors_a /
-            # table` dont la cible etait saine dans les neuf cas du relevé.
-            #
-            # Aucun arrangement dans l'espace des angles ne corrige cela,
-            # puisque le lissage travaille en aval du controle. On controle
-            # donc ce qu'on envoie, et on retombe sur la cible - fraiche et
-            # deja validee - quand le lissage l'a fait plonger. L'etat
-            # interne, lui, n'est pas touche : la continuite du lissage est
-            # preservee et la correction ne s'auto-entretient pas.
-            # On ne saute pas d'emblee sur la cible : on cherche le point
-            # sur, le plus proche possible de la pose lissee, en remontant le
-            # segment qui mene a la cible. Mesure sur les onze heurts du
-            # relevé : d'un bond le plus grand saut vaut 11,5 degres, en
-            # quatre pas il tombe a 4,7 pour 3,3 controles - et ces controles
-            # ne s'executent que sur les images fautives, rares.
-            if filtre_sol is not None and filtre_sol(sortie, co) is not None:
-                rattrapes += 1
-                trouve = None
-                for k in range(1, 3):
-                    f = k / 2.0
-                    p = [a + f * (z - a) for a, z in zip(sortie, sol.servos)]
-                    if filtre_sol(p, co) is None:
-                        trouve = p
-                        break
-                if trouve is not None:
-                    sortie = trouve
+                tenue = None
+                t_ik = time.time()
+                sol, ecart = resoudre(x, y, cz)
+                t_out = time.time()
+                cum["cmd"] += t_ik - t_cmd
+                cum["ik"] += t_out - t_ik
+                cum["nik"] += 1
+                if sol is None:
+                    trou += 1
+                    trous["ik"] += 1
+                    continue
+                n_ik += 1
+                if trou:
+                    trous["n"] += 1
+                    trous["cumul"] += trou
+                    trous["max"] = max(trous["max"], trou)
+                    if trou >= 3:
+                        trous["longs"] += 1
+                    trou = 0
+                dt_cmd = _borne(t - t_commande, r["pas_mini_s"], r["pas_maxi_s"])
+                t_commande = t
+                # zone morte et rattrapage d'abord, sur une vitesse volontairement
+                # large : c'est la rampe qui limite ensuite, par axe
+                vise = _limiter(sol.servos, envoyes, 1e6,
+                                r["zone_morte_deg"], r["rattrapage"])
+                if envoyes is None:
+                    envoyes, vitesses = list(vise), [0.0] * len(vise)
                 else:
-                    # Meme la cible est refusee : le cas ne s'est jamais
-                    # presente, on le journalise plutot que de le deviner
-                    # plus tard.
-                    sortie = list(sure) if sure is not None else list(sol.servos)
-                    boite.ecrire(filtre_sol, co)
-                sure = list(sortie)
-            else:
-                sure = list(sortie)
-            boite.noter(t, dt_cmd, vise, envoyes, sortie, sol.servos)
+                    g = r["vitesse_max_deg_s"]
+                    vmax = [min(g, v) for v in r["vitesses_max_deg_s"]]
+                    amax = (list(r["accelerations_deg_s2"]) if r["acceleration"]
+                            else [0.0] * len(vmax))
+                    envoyes, vitesses = _rampe(vise, envoyes, vitesses, dt_cmd,
+                                               vmax, amax, bornes_axes)
+                # Moyenne glissante sur un NOMBRE d'images, ce nombre etant
+                # deduit de la cadence pour que le retard reste le meme quand
+                # elle change.
+                #
+                # Ce qui se voit comme une saccade n'est pas le bruit residuel
+                # mais le PAS d'une image a l'autre, et les deux ne vont pas
+                # ensemble. Une moyenne sur trois images etale chaque variation
+                # de la consigne sur trois images : le pas vaut un tiers de
+                # l'ecart. Un filtre du premier ordre de meme attenuation de
+                # bruit deplace la sortie de la MOITIE de l'ecart d'un coup -
+                # 0,142 degre de pas contre 0,118, mesure sur consigne immobile
+                # a 17 img/s. Le bruit residuel, lui, est identique : c'est en ne
+                # regardant que lui qu'on se trompe de filtre.
+                #
+                # La cadence est lissee avant d'en deduire le nombre d'images.
+                # Calcule sur l'intervalle brut, ce nombre basculerait entre deux
+                # et trois a chaque gigue, et la bascule se verrait a son tour.
+                dt_lisse += 0.05 * (dt_cmd - dt_lisse)
+                n_moy = _borne(round(2.0 * r["lissage_ms"] / 1000.0 / dt_lisse) + 1,
+                               1, 32)
+                recents.append(list(envoyes))
+                del recents[:-int(n_moy)]
+                sortie = [sum(p[i] for p in recents) / len(recents)
+                          for i in range(len(envoyes))]
+                # Dernier mot au controle de collision, sur la pose REELLEMENT
+                # envoyee. La cinematique ne validait que sa propre solution, et
+                # trois etages de lissage passaient apres elle : zone morte,
+                # rampe, moyenne glissante. Chacun deplace la pose de l'ordre de
+                # son reglage - un demi-degre de seuil vaut deux a trois
+                # millimetres de hauteur - alors qu'au ras du plateau il ne
+                # reste qu'un millimetre de marge. D'ou des heurts `mors_a /
+                # table` dont la cible etait saine dans les neuf cas du relevé.
+                #
+                # Aucun arrangement dans l'espace des angles ne corrige cela,
+                # puisque le lissage travaille en aval du controle. On controle
+                # donc ce qu'on envoie, et on retombe sur la cible - fraiche et
+                # deja validee - quand le lissage l'a fait plonger. L'etat
+                # interne, lui, n'est pas touche : la continuite du lissage est
+                # preservee et la correction ne s'auto-entretient pas.
+                # On ne saute pas d'emblee sur la cible : on cherche le point
+                # sur, le plus proche possible de la pose lissee, en remontant le
+                # segment qui mene a la cible. Mesure sur les onze heurts du
+                # relevé : d'un bond le plus grand saut vaut 11,5 degres, en
+                # quatre pas il tombe a 4,7 pour 3,3 controles - et ces controles
+                # ne s'executent que sur les images fautives, rares.
+                if filtre_sol is not None and filtre_sol(sortie, co) is not None:
+                    rattrapes += 1
+                    trouve = None
+                    for k in range(1, 3):
+                        f = k / 2.0
+                        p = [a + f * (z - a) for a, z in zip(sortie, sol.servos)]
+                        if filtre_sol(p, co) is None:
+                            trouve = p
+                            break
+                    if trouve is not None:
+                        sortie = trouve
+                    else:
+                        # Meme la cible est refusee : le cas ne s'est jamais
+                        # presente, on le journalise plutot que de le deviner
+                        # plus tard.
+                        sortie = list(sure) if sure is not None else list(sol.servos)
+                        boite.ecrire(filtre_sol, co)
+                    sure = list(sortie)
+                else:
+                    sure = list(sortie)
+                boite.noter(t, dt_cmd, vise, envoyes, sortie, sol.servos)
+                cible_vue = list(sol.servos)
 
             if fil_vue is not None and t > prochaine_vue:
                 prochaine_vue = t + r["periode_vue_s"]
@@ -3335,21 +3491,18 @@ def principal(args) -> int:
                                     "R_mm": round(cr), "Z_mm": round(cz),
                                     "base_deg": round(cb, 1),
                                     "pince_mm": round(co),
-                                    "bras": ("FIGE" if fige else
-                                             ("repli" if veille.active
-                                              else "pilote")),
+                                    "bras": ("FIGE" if gestes.fige
+                                             else "pilote"),
                                     "cos": round(main.cos_t or 0, 2),
                                     "images_s": round(n / max(t - t0, 1e-3), 1),
                                     "main_pct": round(100 * n_main / max(n, 1))},
-                              fichier, sortie, co, list(sol.servos))
+                              fichier, sortie, co, cible_vue)
             if visu:
                 visu.publier(sortie, ouverture=co,
                              source=(f"main  R {cr:.0f}  Z {cz:.0f}  "
                                      f"pince {co:.0f}" +
                                      (f"  inclinee {ecart:+.0f}" if ecart else "")))
-            if moteurs:
-                moteurs.envoyer(sortie)
-                moteurs.pince_mm(co)
+            envoyer(sortie, co)
             cum["out"] += time.time() - t_out
 
             if n % 30 == 0:
@@ -3372,7 +3525,7 @@ def principal(args) -> int:
                       f"  lum {txt_lum}"
                       f"  cos {main.cos_t or 0:.2f}"
                       f"  expo {main.reglages_expo}"
-                      f"{'  VEILLE' if veille.active else ''}"
+                      f"{'  FIGE' if gestes.fige else ''}"
                       )
                 k = max(cum["n"], 1)
                 tour = 1000.0 * cum["tour"] / k
