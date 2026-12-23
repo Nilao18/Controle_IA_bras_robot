@@ -92,6 +92,12 @@ class LectureCartes:
         self.descriptions = (ocr.charger_catalogue()
                              if ocr and ocr.DISPONIBLE else {})
         self.memoire = []     # (empreinte, instant, nom, texte, score, famille)
+        self._verrou = threading.Lock()
+        self._reveil = threading.Event()
+        self._encours = None
+        self._traite = None      # signature en cours de lecture
+        if self.actif:
+            threading.Thread(target=self._travailler, daemon=True).start()
 
     @property
     def actif(self):
@@ -115,25 +121,68 @@ class LectureCartes:
         signature = self.empreinte(img, piece.boite)
         maintenant = time.time()
         if signature is not None:
-            for sig, instant, nom, texte, score, famille in self.memoire:
+            with self._verrou:
+                memoire = list(self.memoire)
+            for sig, instant, nom, texte, score, famille in memoire:
                 age = maintenant - instant
                 if age > (self.DUREE_S if nom else self.DUREE_ECHEC_S):
                     continue
                 if float(np.abs(sig - signature).mean()) < self.ECART_MAXI:
                     return nom, texte, score, famille
 
-        nom, texte, score, famille = ocr.lire(img, piece, self.noms,
-                                              self.alias)
+        # Rien en memoire : on confie la lecture au fil de fond et on rend
+        # la main TOUT DE SUITE. Tesseract coute des centaines de
+        # millisecondes par carte sur la carte ARM, et la boucle
+        # d'affichage attendait chaque carte visible : avec trois ou
+        # quatre cartes sur le plateau, un tour prenait plusieurs
+        # secondes, et le survol d'un bouton ne reagissait qu'entre deux
+        # tours. L'affichage ne doit jamais attendre l'OCR.
         if signature is not None:
-            # Une entree perimee pour cette meme carte laisse la place a la
-            # nouvelle, sans quoi un vieil echec resterait devant la file.
-            self.memoire = [
-                e for e in self.memoire
-                if float(np.abs(e[0] - signature).mean()) >= self.ECART_MAXI]
-            self.memoire.append((signature, maintenant, nom, texte, score,
-                                 famille))
-            del self.memoire[:-8]
-        return nom, texte, score, famille
+            self._demander(img, piece, signature)
+            # -1 distingue "pas encore lue" de "lue et illisible" : sans
+            # cela l'affichage annoncerait un echec avant tout essai.
+            return None, "", -1.0, None
+        return None, "", 0.0, None
+
+    def _demander(self, img, piece, signature):
+        """Poste une lecture, en remplacant celle qui attend."""
+        with self._verrou:
+            # Deja en attente ou deja sur l'etabli du fil : ne rien
+            # reposter. Sans ce garde, l'image entiere (9 Mo) serait
+            # recopiee a chaque tour pendant que Tesseract travaille.
+            for autre in (self._encours, self._traite):
+                if autre is None:
+                    continue
+                sig = autre[2] if isinstance(autre, tuple) else autre
+                if float(np.abs(sig - signature).mean()) < self.ECART_MAXI:
+                    return
+            self._encours = (img.copy(), piece, signature)
+        self._reveil.set()
+
+    def _travailler(self):
+        while True:
+            self._reveil.wait()
+            self._reveil.clear()
+            with self._verrou:
+                tache, self._encours = self._encours, None
+                self._traite = tache[2] if tache else None
+            if tache is None:
+                continue
+            img, piece, signature = tache
+            try:
+                r = ocr.lire(img, piece, self.noms, self.alias)
+            except Exception:
+                r = (None, "", 0.0, None)
+            with self._verrou:
+                # Une entree perimee pour cette meme carte laisse la place
+                # a la nouvelle, sans quoi un vieil echec resterait devant.
+                self.memoire = [
+                    e for e in self.memoire
+                    if float(np.abs(e[0] - signature).mean())
+                    >= self.ECART_MAXI]
+                self.memoire.append((signature, time.time()) + tuple(r))
+                del self.memoire[:-8]
+                self._traite = None
 
     def description(self, serie):
         return self.descriptions.get(serie, "")
@@ -1024,6 +1073,8 @@ def main():
                     resultats.append((q.boite, famille + "...", ORANGE,
                                       "famille probable, serie incertaine",
                                       ""))
+                elif score < 0:
+                    resultats.append((q.boite, "CARTE", BLEU, "lecture..."))
                 elif texte:
                     # Lu, mais aucun nom du catalogue n'est assez proche :
                     # on montre ce qui a ete lu plutot qu'un nom invente.
