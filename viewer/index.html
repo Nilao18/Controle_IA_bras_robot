@@ -545,6 +545,13 @@ function envoyerPose(){
           // manuel il n'y a plus de cible a rejoindre, c'est le curseur
           // qui fait foi.
           CIBLE = null; OUV_CIBLE = null;
+          // Le suivi du bras verrouille les curseurs : en mode camera
+          // c'est la main qui pilote, et y toucher n'aurait aucun sens.
+          // Ici ce sont eux qui commandent, donc on leve le verrou -- sans
+          // quoi "pointer-events: none" les rend inertes a la souris et ils
+          // paraissent bloques, alors que la pince, hors du rail, repond.
+          var rail = document.getElementById("rail");
+          if(rail) rail.classList.remove("verrou");
         }
         if(PILOTAGE.attend) envoyerPose();
       }
@@ -1101,7 +1108,11 @@ function demarrerLive(){
   LIVE = true;
   spin = false; syncSpin();
   document.getElementById("live").hidden = false;
-  document.getElementById("rail").classList.add("verrou");
+  // Le verrou n'a de sens qu'en suivi : si la page commande deja le bras,
+  // le poser rendrait les curseurs inertes. demarrerLive() peut arriver
+  // apres la premiere commande acceptee, d'ou ce test ici aussi.
+  if(!PILOTAGE.actif)
+    document.getElementById("rail").classList.add("verrou");
   // Plus d'intervalle : la boucle se relance elle-meme des qu'une pose
   // arrive. Une seule requete est en vol a la fois.
   sondeLive();
