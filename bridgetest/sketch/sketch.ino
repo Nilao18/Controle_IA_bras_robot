@@ -271,7 +271,10 @@ static const int US_MAX[NB_AXES] = { 2500, 2500, 2500, 2500, 2500, 2500 };
  * La pince vaut 20, son ouverture maximale sure : une pince ouverte au
  * demarrage ne se referme sur rien.
  */
-static const float REPOS[NB_AXES] = { 90, 180, 0, 0, 90, 20 };
+// Inclinaison a 90 : poignet dans le prolongement de l'avant-bras.
+// A 0 comme a 180 il vient contre l'epaule ou le couvercle quand le
+// bras est replie, et c'est la pose prise a chaque mise sous tension.
+static const float REPOS[NB_AXES] = { 90, 180, 0, 90, 90, 20 };
 
 /* Periode de la rampe, 5 ms et non 20.
  *
