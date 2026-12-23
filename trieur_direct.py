@@ -502,10 +502,10 @@ def bouton_sous(xi, yi):
 # ligne, et nombre de lignes au-dela duquel on coupe. Les descriptions du
 # catalogue vont de 15 a 490 caracteres ; au-dela de 8 lignes elles
 # couvriraient la scene au lieu de l'annoter.
-DESC_LARGEUR = 330
-DESC_INTERLIGNE = 22
+DESC_LARGEUR = 420
+DESC_INTERLIGNE = 28
 DESC_LIGNES_MAXI = 8
-DESC_ECHELLE = 0.52
+DESC_ECHELLE = 0.66
 
 
 # cv2.putText ne sait dessiner que de l'ASCII : les polices Hershey n'ont
@@ -516,7 +516,7 @@ DESC_ECHELLE = 0.52
 _POLICES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             "/usr/share/fonts/dejavu/DejaVuSans.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf")
-DESC_POINTS = 15           # taille en points, equivalente a l'echelle cv2
+DESC_POINTS = 19           # taille en points, equivalente a l'echelle cv2
 
 
 def _police():
