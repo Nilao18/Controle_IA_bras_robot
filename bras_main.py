@@ -2630,6 +2630,35 @@ def diagnostic(main: "Main", port: int) -> int:
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+    arret_urgence = [False]
+    prochain_arret = [0.0]
+
+    def surveiller_arret():
+        """Bouton d'urgence : etat publie a la page, reamorcage sur demande.
+
+        Sans cela le programme continuerait d'envoyer des poses dans le
+        vide apres un appui, sans que rien ne le signale, et il faudrait
+        passer par test_servo.py pour reamorcer.
+        """
+        if not moteurs or time.time() < prochain_arret[0]:
+            return arret_urgence[0]
+        prochain_arret[0] = time.time() + 0.5
+        try:
+            neuf = moteurs.en_arret()
+        except Exception:
+            return arret_urgence[0]
+        if neuf != arret_urgence[0]:
+            arret_urgence[0] = neuf
+            visu.signaler_arret(neuf)
+            print("ARRET D'URGENCE" if neuf else "rearme")
+        if visu.rearmement_demande():
+            if moteurs.rearmer():
+                print("rearme depuis la page")
+                moteurs.vitesse(args.vitesse)
+            else:
+                print("rearmement refuse : le bouton est-il relache ?")
+        return arret_urgence[0]
+
     regler_exposition(main)
 
     voulu = main.flip   # la boucle va l'ecraser : on le garde
@@ -2832,8 +2861,42 @@ def principal(args) -> int:
         from bras_servo import BrasServo
         moteurs = BrasServo()
         print("servos :", moteurs.ping())
+        # Meme bridage que le pilotage aux curseurs : la rampe du MCU est
+        # le seul frein commun aux deux modes, et on ne veut pas d'un
+        # premier geste a pleine vitesse.
+        print("vitesse bridee a %.0f %%"
+              % (100 * moteurs.vitesse(args.vitesse)))
     else:
         print("servos non pilotes (ajouter --servos)")
+
+    arret_urgence = [False]
+    prochain_arret = [0.0]
+
+    def surveiller_arret():
+        """Bouton d'urgence : etat publie a la page, reamorcage sur demande.
+
+        Sans cela le programme continuerait d'envoyer des poses dans le
+        vide apres un appui, sans que rien ne le signale, et il faudrait
+        passer par test_servo.py pour reamorcer.
+        """
+        if not moteurs or time.time() < prochain_arret[0]:
+            return arret_urgence[0]
+        prochain_arret[0] = time.time() + 0.5
+        try:
+            neuf = moteurs.en_arret()
+        except Exception:
+            return arret_urgence[0]
+        if neuf != arret_urgence[0]:
+            arret_urgence[0] = neuf
+            visu.signaler_arret(neuf)
+            print("ARRET D'URGENCE" if neuf else "rearme")
+        if visu.rearmement_demande():
+            if moteurs.rearmer():
+                print("rearme depuis la page")
+                moteurs.vitesse(args.vitesse)
+            else:
+                print("rearmement refuse : le bouton est-il relache ?")
+        return arret_urgence[0]
 
     regler_exposition(main)
     cal = calibrer(main, visu, ecran=ecran)
@@ -2980,6 +3043,8 @@ def principal(args) -> int:
             if visu and t > prochaine_molette:
                 prochaine_molette = t + 0.3
                 relire_molettes()
+                if surveiller_arret():
+                    continue        # rails coupes : rien a envoyer
                 if visu.arret_demande():
                     print("\narret demande depuis la page")
                     break
@@ -3280,6 +3345,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--servos", action="store_true", help="piloter reellement le bras")
+    p.add_argument("--vitesse", type=float, default=0.25, metavar="F",
+                   help="bride la rampe du firmware, 0,05 a 1,0 "
+                        "(defaut 0,25 : on ne se fait pas surprendre)")
     p.add_argument("--serveur", action="store_true",
                    help="servir aussi le simulateur et son navigateur ; "
                         "sans ce drapeau, seul le retour HDMI est affiche")

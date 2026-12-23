@@ -64,6 +64,7 @@ class _Etat:
     def lire(self) -> dict:
         with self.verrou:
             return {"servos": list(self.servos), "ouverture": self.ouverture,
+                    "arret": bool(_arret_urgence[0]),
                     "source": self.source, "mesures": dict(self.mesures),
                     "reglages": dict(self.reglages),
                     "numero": self.numero,
@@ -79,6 +80,7 @@ class _Etat:
                     break
                 self.signal.wait(reste)
             return {"servos": list(self.servos), "ouverture": self.ouverture,
+                    "arret": bool(_arret_urgence[0]),
                     "source": self.source, "mesures": dict(self.mesures),
                     "reglages": dict(self.reglages),
                     "numero": self.numero,
@@ -134,6 +136,12 @@ _commande = [None]
 # elle doit rester fermee : la page qui la voit repondre se croit aux
 # commandes, leve le verrou des curseurs et cesse de suivre le bras.
 _pilotage = [False]
+
+# Etat du bouton d'urgence, publie a la page, et demande de reamorcage
+# faite par elle. Le reamorcage reste manuel cote firmware : la page ne
+# fait que transmettre une intention, le programme de pilotage decide.
+_arret_urgence = [False]
+_demande_rearmer = [False]
 
 
 class _Handler(SimpleHTTPRequestHandler):
@@ -216,6 +224,15 @@ class _Handler(SimpleHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         """Pose une molette, ou demande l'arret du pilotage."""
         route = self.path.split("?")[0].rstrip("/")
+        if route == "/rearmer":
+            _demande_rearmer[0] = True
+            corps = b'{"rearmer":true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(corps)))
+            self.end_headers()
+            self.wfile.write(corps)
+            return
         if route == "/quitter":
             _arret[0] = True
             corps = b'{"arret":true}'
@@ -275,6 +292,19 @@ class Visualiseur:
     @staticmethod
     def publier_image(jpeg, mesures=None):
         _etat.image(jpeg, mesures)
+
+    @staticmethod
+    def signaler_arret(actif: bool):
+        """Dit a la page si le bouton d'urgence a coupe."""
+        _arret_urgence[0] = bool(actif)
+
+    @staticmethod
+    def rearmement_demande() -> bool:
+        """Vrai une seule fois, quand la page a demande le reamorcage."""
+        if _demande_rearmer[0]:
+            _demande_rearmer[0] = False
+            return True
+        return False
 
     @staticmethod
     def ouvrir_pilotage():

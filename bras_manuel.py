@@ -44,6 +44,9 @@ RAFRAICHIR = 0.5
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--vitesse", type=float, default=0.25, metavar="F",
+                    help="bride la rampe du firmware, 0,05 a 1,0"
+                         " (defaut 0,25 : on ne se fait pas surprendre)")
     ap.add_argument("--sans-servos", action="store_true",
                     help="ne rien envoyer aux servos, pour repeter a vide")
     a = ap.parse_args()
@@ -62,6 +65,10 @@ def main() -> int:
                   " --fqbn arduino:zephyr:unoq --upload sketch/")
             print("  - sinon, --sans-servos pour repeter a vide")
             return 1
+
+    if servo:
+        f = servo.vitesse(a.vitesse)
+        print("vitesse bridee a %.0f %% de la rampe du firmware" % (100 * f))
 
     vis = bras_viewer.Visualiseur(port=a.port)
     vis.ouvrir_pilotage()      # seul ce programme accepte les commandes
@@ -84,9 +91,34 @@ def main() -> int:
     refusees = 0
     recues = 0
     derniere = 0.0
+    arrete = False
+    prochain_controle = 0.0
     try:
         while not vis.arret_demande():
             time.sleep(PERIODE)
+
+            # Bouton d'urgence : on interroge le firmware deux fois par
+            # seconde. Sans cela le programme continuerait d'envoyer des
+            # poses dans le vide, sans que rien ne le dise.
+            if servo and time.time() > prochain_controle:
+                prochain_controle = time.time() + 0.5
+                try:
+                    neuf = servo.en_arret()
+                except Exception:
+                    neuf = arrete
+                if neuf != arrete:
+                    arrete = neuf
+                    vis.signaler_arret(arrete)
+                    print("ARRET D'URGENCE" if arrete
+                          else "rearme, les rails sont revenus")
+            if servo and vis.rearmement_demande():
+                if servo.rearmer():
+                    print("rearme depuis la page")
+                    servo.vitesse(a.vitesse)
+                else:
+                    print("rearmement refuse : le bouton est-il relache ?")
+            if arrete:
+                continue
             c = vis.commande()
             if not c:
                 # Personne n'a encore touche un curseur : on tient quand

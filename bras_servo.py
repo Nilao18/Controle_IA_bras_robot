@@ -160,6 +160,31 @@ class BrasServo:
     def lire_tout(self, timeout: float = 1.0) -> list:
         return [self.lire(i, timeout) for i in range(6)]
 
+    def vitesse(self, facteur: float, timeout: float = 2.0) -> float:
+        """Bride la rampe du firmware. 1,0 = pleine vitesse, 0,05 = mini.
+
+        C'est le seul frein commun aux deux modes : la molette
+        `vitesse_max_deg_s` du pilotage camera ne borne que la consigne
+        calculee cote Linux, alors que celui-ci agit sur la rampe du MCU
+        et vaut donc aussi pour les curseurs.
+        """
+        f = max(0.05, min(1.0, float(facteur)))
+        self.bridge.call("facteur_vitesse", f, timeout=timeout)
+        return f
+
+    def en_arret(self, timeout: float = 2.0) -> bool:
+        """Vrai si le bouton d'urgence a coupe les rails."""
+        return bool(self.bridge.call("en_arret", timeout=timeout))
+
+    def rearmer(self, timeout: float = 2.0) -> bool:
+        """Remet sous tension. Echoue tant que le bouton est enfonce.
+
+        Le reamorcage est volontairement manuel : relacher le bouton ne
+        suffit pas, sinon le bras repartirait sous la main qui vient de
+        l'arreter.
+        """
+        return bool(self.bridge.call("rearmer", timeout=timeout))
+
     def relacher(self, timeout: float = 1.0) -> None:
         """Coupe le signal : les servos ne forcent plus."""
         self.bridge.call("relacher", timeout=timeout)
