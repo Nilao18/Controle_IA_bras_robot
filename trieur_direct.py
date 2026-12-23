@@ -301,6 +301,14 @@ _demande_fond = [False]
 _arret = [False]
 _dernier_clic = [""]
 _survol = [None]
+# Series dont la description est masquee. Vide au depart : la description
+# est montree partout, et un clic dans le cadre d'une piece la retire ou
+# la remet. On retient la SERIE et non la position : une piece deplacee
+# sur le plateau garde donc son reglage.
+_sans_desc = set()
+# Cadres affiches a la derniere image : (boite, serie), pour savoir sur
+# quoi le clic est tombe.
+_zones = []
 _commandes = []          # reglages demandes depuis la page, a appliquer
 _reglages = {"pose": 0, "gain": 0, "brules": 0.0, "masquees": 0}
 
@@ -414,14 +422,19 @@ class Classifieur:
         return self.session.run(None, {self.entree: lot})[0]
 
     def juger(self, proba, grand_mm):
-        """(libelle, couleur, detail) pour une piece."""
+        """(libelle, couleur, detail, serie) pour une piece.
+
+        `serie` n'est remplie que si la famille est tenue pour sure :
+        c'est elle qui donne la description a afficher a cote. Un
+        "incertain" ou un "inconnu" n'en porte pas.
+        """
         ordre = np.argsort(-proba)
         nom = self.familles[ordre[0]]
         score = float(proba[ordre[0]])
 
         if not (self.plage[0] * TOLERANCE_BASSE <= grand_mm
                 <= self.plage[1] * TOLERANCE_HAUTE):
-            return "inconnu", ROUGE, "%.0f mm hors catalogue" % grand_mm
+            return "inconnu", ROUGE, "%.0f mm hors catalogue" % grand_mm, None
 
         stats = self.par_famille.get(nom)
         if stats:
@@ -430,19 +443,19 @@ class Classifieur:
             if not (bas <= grand_mm <= haut):
                 return ("incertain", ORANGE,
                         "%s ? mais %.0f mm au lieu de %.0f-%.0f"
-                        % (libelle(nom), grand_mm, bas, haut))
+                        % (libelle(nom), grand_mm, bas, haut), None)
 
         if nom in self.groupe and score < self.seuil_groupe:
             return ("incertain", ORANGE, "%s ou %s, %.0f%%"
                     % (libelle(nom), libelle(self.familles[ordre[1]]),
-                       100 * score))
+                       100 * score), None)
 
         detail = "%.0f%%" % (100 * score)
         if self.montrer_numero:
             ref = numero(nom)
             if ref:
                 detail = "%s   %s" % (ref, detail)
-        return libelle(nom), VERT, detail
+        return libelle(nom), VERT, detail, nom
 
 
 _boutons = []            # (x, y, l, h, action) dans le repere de l'image
@@ -830,6 +843,21 @@ def souris(evenement, x, y, drapeaux, param):
     _dernier_clic[0] = "clic %s -> %s" % (
         " ou ".join("%d,%d" % p for p in essais), action or "(hors bouton)")
 
+    if action is None:
+        # Hors bouton : un clic dans un cadre montre ou cache sa
+        # description. On essaie les deux reperes, comme pour les boutons.
+        for xi, yi in essais:
+            for (bx, by, bl, bh), serie in _zones:
+                if serie and bx <= xi < bx + bl and by <= yi < by + bh:
+                    if serie in _sans_desc:
+                        _sans_desc.discard(serie)
+                    else:
+                        _sans_desc.add(serie)
+                    _dernier_clic[0] = "description %s : %s" % (
+                        serie, "masquee" if serie in _sans_desc else "montree")
+                    return
+        return
+
     if action == "fond":
         _demande_fond[0] = True
     elif action == "quitter":
@@ -972,6 +1000,7 @@ def main():
         print("   q ou Echap : quitter      f : reprendre le fond")
         print("   + / -      : pose         g / b : gain")
         print("   l / m      : seuil lum    c / v : seuil couleur")
+        print("   clic dans un cadre : montrer ou cacher sa description")
     print()
     print("DEGAGE LE PLATEAU : le fond est pris dans %.0f secondes."
           % ATTENTE_FOND)
@@ -1076,11 +1105,24 @@ def main():
             ms_ia = int(1000 * (time.time() - t1))
 
             resultats = []
+            zones = []
+
+            def avec_description(boite, titre, couleur, detail, serie):
+                """Ajoute un cadre, sa description, et le rend cliquable."""
+                zones.append((boite, serie))
+                texte = ""
+                if serie and serie not in _sans_desc:
+                    # Trois familles portent le nom imprime et non la
+                    # serie du catalogue (MagI3C-FDSM, WR-CIRCM, WR-DC).
+                    texte = lecteur.description(
+                        lecteur.alias.get(serie, serie))
+                resultats.append((boite, titre, couleur, detail, texte))
+
             for q, proba in zip(trouvees, probas):
                 x, y, l, h = q.boite
                 grand_mm = max(l, h) * clf.mm_par_px
-                texte, couleur, detail = clf.juger(proba, grand_mm)
-                resultats.append((q.boite, texte, couleur, detail))
+                texte, couleur, detail, serie = clf.juger(proba, grand_mm)
+                avec_description(q.boite, texte, couleur, detail, serie)
 
             for q, ok, petit, grand, part in cartes:
                 if not ok:
@@ -1090,10 +1132,9 @@ def main():
                     continue
                 nom, texte, score, famille = lecteur.lire(img, q)
                 if nom:
-                    resultats.append((q.boite, nom, BLEU,
-                                      "carte Wurth, lecture sure a %.0f%%"
-                                      % (100 * score),
-                                      lecteur.description(nom)))
+                    avec_description(q.boite, nom, BLEU,
+                                     "carte Wurth, lecture sure a %.0f%%"
+                                     % (100 * score), nom)
                 elif famille:
                     # Deux series se disputent la lecture : on annonce ce
                     # qu'elles ont en commun plutot que d'en choisir une.
@@ -1116,6 +1157,10 @@ def main():
             # les boutons natifs dans l'image, ils y apparaitraient en
             # double, et inertes. L'image servie reste donc nue, et seule
             # la copie envoyee a la fenetre porte la barre.
+            # Publie les cadres pour le clic : il arrive entre deux
+            # images, donc il lui faut ceux de l'image qui est a l'ecran.
+            _zones[:] = zones
+
             vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0],
                           reserve_haut=hauteur_barre[0])
             _derniere[0] = cv2.imencode(
