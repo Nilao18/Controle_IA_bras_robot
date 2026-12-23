@@ -94,7 +94,7 @@ class LectureCartes:
         self.memoire = []     # (empreinte, instant, nom, texte, score, famille)
         self._verrou = threading.Lock()
         self._reveil = threading.Event()
-        self._encours = None
+        self._attente = []       # lectures postees, en attente du fil
         self._traite = None      # signature en cours de lecture
         if self.actif:
             threading.Thread(target=self._travailler, daemon=True).start()
@@ -112,8 +112,14 @@ class LectureCartes:
         if x1 - x0 < 16 or y1 - y0 < 16:
             return None
         zone = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
-        petite = cv2.resize(zone, (16, 16), interpolation=cv2.INTER_AREA)
-        return petite.astype(np.float32)
+        petite = cv2.resize(zone, (16, 16),
+                            interpolation=cv2.INTER_AREA).astype(np.float32)
+        # Centree : seul le MOTIF compte, pas la luminosite d'ensemble.
+        # Sans cela, l'auto-exposition suffisait a faire passer une carte
+        # deja lue pour une inconnue -- une derive de 15 niveaux sur 255
+        # depassait le seuil. La carte etait alors relue sans fin, et son
+        # nom disparaissait quelques secondes apres s'etre affiche.
+        return petite - petite.mean()
 
     def lire(self, img, piece):
         if not self.actif:
@@ -123,12 +129,21 @@ class LectureCartes:
         if signature is not None:
             with self._verrou:
                 memoire = list(self.memoire)
+            perime = None
             for sig, instant, nom, texte, score, famille in memoire:
-                age = maintenant - instant
-                if age > (self.DUREE_S if nom else self.DUREE_ECHEC_S):
+                if float(np.abs(sig - signature).mean()) >= self.ECART_MAXI:
                     continue
-                if float(np.abs(sig - signature).mean()) < self.ECART_MAXI:
+                age = maintenant - instant
+                if age <= (self.DUREE_S if nom else self.DUREE_ECHEC_S):
                     return nom, texte, score, famille
+                perime = (nom, texte, score, famille)
+            if perime is not None and perime[0]:
+                # Lecture a rafraichir : on relance en fond mais on garde
+                # le nom a l'ecran. Sinon il disparait le temps d'une
+                # relecture et la carte clignote entre son nom et
+                # "lecture...", alors que rien n'a change sur le plateau.
+                self._demander(img, piece, signature)
+                return perime
 
         # Rien en memoire : on confie la lecture au fil de fond et on rend
         # la main TOUT DE SUITE. Tesseract coute des centaines de
@@ -144,19 +159,28 @@ class LectureCartes:
             return None, "", -1.0, None
         return None, "", 0.0, None
 
+    FILE_MAXI = 4
+
     def _demander(self, img, piece, signature):
-        """Poste une lecture, en remplacant celle qui attend."""
+        """Met une lecture dans la file du fil de fond.
+
+        Une FILE, et non un emplacement unique : avec plusieurs cartes
+        sur le plateau, chaque tour ecrasait la demande de la precedente
+        et une carte donnee pouvait attendre des dizaines de secondes
+        avant d'etre enfin celle qui s'y trouvait au bon moment.
+        """
         with self._verrou:
-            # Deja en attente ou deja sur l'etabli du fil : ne rien
-            # reposter. Sans ce garde, l'image entiere (9 Mo) serait
-            # recopiee a chaque tour pendant que Tesseract travaille.
-            for autre in (self._encours, self._traite):
-                if autre is None:
-                    continue
-                sig = autre[2] if isinstance(autre, tuple) else autre
+            # Deja en file ou deja sur l'etabli : ne rien reposter. Sans
+            # ce garde, l'image entiere (9 Mo) serait recopiee a chaque
+            # tour pendant que Tesseract travaille.
+            dejas = [e[2] for e in self._attente]
+            if self._traite is not None:
+                dejas.append(self._traite)
+            for sig in dejas:
                 if float(np.abs(sig - signature).mean()) < self.ECART_MAXI:
                     return
-            self._encours = (img.copy(), piece, signature)
+            self._attente.append((img.copy(), piece, signature))
+            del self._attente[:-self.FILE_MAXI]
         self._reveil.set()
 
     def _travailler(self):
@@ -164,8 +188,11 @@ class LectureCartes:
             self._reveil.wait()
             self._reveil.clear()
             with self._verrou:
-                tache, self._encours = self._encours, None
+                tache = self._attente.pop(0) if self._attente else None
                 self._traite = tache[2] if tache else None
+                reste = bool(self._attente)
+            if reste:
+                self._reveil.set()   # il en reste : ne pas se rendormir
             if tache is None:
                 continue
             img, piece, signature = tache
