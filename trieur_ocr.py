@@ -378,10 +378,10 @@ def lire(img, piece, noms=None, alias=None):
     `texte_lu` est rendu dans tous les cas, pour comprendre les echecs.
     """
     if not DISPONIBLE:
-        return None, "", 0.0
+        return None, "", 0.0, None
     droite = redresser(img, piece)
     if droite is None:
-        return None, "", 0.0
+        return None, "", 0.0, None
     if noms is None:
         noms = charger_noms()
     if alias is None:
@@ -412,7 +412,7 @@ def lire(img, piece, noms=None, alias=None):
             try:
                 brut = pytesseract.image_to_string(bande, config=psm)
             except Exception:
-                return None, "", 0.0
+                return None, "", 0.0, None
             trouve = False
             for candidat in nettoyer(brut):
                 nom, score, second, ecart = plus_proches(candidat, noms)

@@ -25,7 +25,8 @@ import numpy as np
 
 import trieur_ocr as ocr
 import trieur_segmentation as seg
-from trieur_camera import Flux, ouvrir, regler_exposition, trouver_device
+from trieur_camera import (Flux, ouvrir, poser_focus, regler_exposition,
+                           trouver_device)
 
 SORTIE = os.path.expanduser("~/ocr_test")
 DEFINITION = (2048, 1536)
@@ -129,6 +130,7 @@ def main():
     else:
         device = args.device if args.device >= 0 else trouver_device()
         cap, _ = ouvrir(device, *DEFINITION)
+        poser_focus(cap, device)
         regler_exposition(cap, device)
         flux = Flux(cap)
         flux.attendre(8)

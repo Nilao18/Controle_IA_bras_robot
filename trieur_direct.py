@@ -47,8 +47,9 @@ import numpy as np
 
 import trieur_segmentation as seg
 from trieur_camera import (FOCUS_SERVICE, Flux, bornes_controle,
-                           lire_controle, ouvrir, regler_exposition,
-                           trouver_device, v4l2)
+                           hautes_lumieres, lire_controle, ouvrir,
+                           poser_focus, regler_exposition, trouver_device,
+                           v4l2)
 
 try:
     import trieur_familles as fam
@@ -218,6 +219,7 @@ PORT = 8082                # 8080 : simulateur du bras, 8081 : cadrage
 TITRE = "trieur de composants"
 DEFINITION = (2048, 1536)
 ATTENTE_FOND = 5.0         # secondes pour degager le plateau
+JOURNAL_REGLAGES = os.path.expanduser("~/trieur_reglages.csv")
 
 # Tolerance autour de la plage observee d'une famille, avant de juger la
 # taille incoherente avec la prediction. Large a dessein : la segmentation
@@ -873,6 +875,53 @@ def souris(evenement, x, y, drapeaux, param):
         _commandes.append((action[:-1], 1 if action.endswith("+") else -1))
 
 
+def noter_reglages(img, evenement):
+    """Une ligne par reglage : ce que vaut l'image, et ce qui a ete choisi.
+
+    Les corrections faites a la main disent quelle image convient. C'est
+    sur elles, et non sur une valeur devinee, que se calera l'exposition
+    automatique.
+    """
+    try:
+        neuf = not os.path.exists(JOURNAL_REGLAGES)
+        p99, _ = hautes_lumieres(img)
+        b, g, r = np.median(img[::8, ::8].reshape(-1, 3), axis=0)
+        with open(JOURNAL_REGLAGES, "a", encoding="utf-8") as f:
+            if neuf:
+                f.write("instant,evenement,pose,gain,lum,coul,"
+                        "plateau_b,plateau_g,plateau_r,p99,brules\n")
+            f.write("%s,%s,%d,%d,%d,%d,%.0f,%.0f,%.0f,%.0f,%.2f\n"
+                    % (time.strftime("%Y-%m-%d %H:%M:%S"), evenement,
+                       _reglages["pose"], _reglages["gain"],
+                       seg.SEUIL_L, seg.SEUIL_AB, b, g, r, p99,
+                       100.0 * np.mean(img[::8, ::8].max(axis=2) >= 254)))
+    except Exception as e:                  # un journal ne doit rien casser
+        print("  journal des reglages : %s" % e)
+
+
+def ouvrir_fenetre(forme, plein_ecran=True):
+    cv2.namedWindow(TITRE, cv2.WINDOW_NORMAL)
+    if plein_ecran:
+        cv2.setWindowProperty(TITRE, cv2.WND_PROP_FULLSCREEN,
+                              cv2.WINDOW_FULLSCREEN)
+    cv2.setMouseCallback(TITRE, souris, forme)
+
+
+def consigne_en_grand(vue, texte, sous_texte):
+    """Une consigne lisible de loin, au centre de l'image."""
+    H, W = vue.shape[:2]
+    y0, y1 = H // 2 - 170, H // 2 + 150
+    vue[y0:y1] = (vue[y0:y1] * 0.25).astype(vue.dtype)
+    for t, y, ech, ep in ((texte, H // 2 - 10, 3.4, 9),
+                          (sous_texte, H // 2 + 95, 1.7, 4)):
+        l = cv2.getTextSize(t, cv2.FONT_HERSHEY_SIMPLEX, ech, ep)[0][0]
+        if l > W - 40:
+            ech *= (W - 40) / float(l)
+            l = W - 40
+        cv2.putText(vue, t, ((W - l) // 2, y), cv2.FONT_HERSHEY_SIMPLEX,
+                    ech, BLANC, ep, cv2.LINE_AA)
+
+
 def poser_seuils(flux, fond, n=6, marge=1.5):
     """Seuils poses sur le bruit du plateau vide, comme a la collecte."""
     dls, dabs = [], []
@@ -974,6 +1023,7 @@ def main():
     device = args.device if args.device >= 0 else trouver_device()
     cap, obtenue = ouvrir(device, *DEFINITION)
     print("Camera /dev/video%d en %dx%d" % (device, obtenue[0], obtenue[1]))
+    poser_focus(cap, device, args.focus)
     regler_exposition(cap, device)
     camera = Camera(device)
     _reglages["pose"], _reglages["gain"] = camera.lire()
@@ -1011,20 +1061,38 @@ def main():
     print()
     print("DEGAGE LE PLATEAU : le fond est pris dans %.0f secondes."
           % ATTENTE_FOND)
-    for reste in range(int(ATTENTE_FOND), 0, -1):
-        _etat[0] = "fond dans %d s - plateau vide" % reste
-        ok, img = flux.read()
-        if ok:
-            _derniere[0] = cv2.imencode(
-                ".jpg", annoter(img, [], 0, 0, _etat[0]),
-                [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
-        time.sleep(1.0)
-
     fenetre_ouverte = [False]
+    fin, affiche = time.time() + ATTENTE_FOND, None
+    while time.time() < fin and not _demande_fond[0] and not _arret[0]:
+        reste = int(fin - time.time()) + 1
+        if reste != affiche:
+            ok, img = flux.read()
+            if ok:
+                affiche = reste
+                _etat[0] = "fond dans %d s - plateau vide" % reste
+                vue = annoter(img, [], 0, 0, _etat[0])
+                consigne_en_grand(vue, "DEGAGE LE PLATEAU",
+                                  "photo du fond dans %d s" % reste)
+                _derniere[0] = cv2.imencode(
+                    ".jpg", vue, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+                if args.hdmi:
+                    # La fenetre ne s'ouvrait qu'une fois le fond pris :
+                    # lance par l'icone, rien ne disait de degager.
+                    dessiner_boutons(vue)
+                    if not fenetre_ouverte[0]:
+                        ouvrir_fenetre(vue.shape[:2], not args.fenetre)
+                        fenetre_ouverte[0] = True
+                    cv2.imshow(TITRE, vue)
+        if args.hdmi and fenetre_ouverte[0]:
+            if cv2.waitKey(30) & 0xFF in (ord("q"), 27):
+                _arret[0] = True
+        else:
+            time.sleep(0.05)
+
     hauteur_barre = [0]
     fond = None
     try:
-        while True:
+        while not _arret[0]:
             if fond is None or _demande_fond[0]:
                 _demande_fond[0] = False
                 ok, img = flux.attendre(4)
@@ -1038,7 +1106,9 @@ def main():
                             % (seg.SEUIL_L, seg.SEUIL_AB,
                                "" if auto else " (collecte)"))
                 print("  " + _etat[0])
+                noter_reglages(img, "fond")
 
+            regle = None
             while _commandes:
                 quoi, sens = _commandes.pop(0)
                 if quoi == "lum":
@@ -1052,11 +1122,14 @@ def main():
                     _reglages["pose"], _reglages["gain"] = pose, gain
                     _etat[0] = "pose %d, gain %d" % (pose, gain)
                     flux.attendre(3, delai=1.5)
+                regle = "%s%s" % (quoi, "+" if sens > 0 else "-")
 
             ok, img = flux.read()
             if not ok:
                 time.sleep(0.05)
                 continue
+            if regle:
+                noter_reglages(img, regle)
 
             # Part de pixels satures : le seul chiffre qui dise si l'image
             # est brulee. Mesure sur une vignette, l'image pleine coute cher.
@@ -1186,11 +1259,7 @@ def main():
                 hauteur_barre[0] = (_boutons[0][1] + _boutons[0][3] + 30
                                     if _boutons else 0)
                 if not fenetre_ouverte[0]:
-                    cv2.namedWindow(TITRE, cv2.WINDOW_NORMAL)
-                    if not args.fenetre:
-                        cv2.setWindowProperty(TITRE, cv2.WND_PROP_FULLSCREEN,
-                                              cv2.WINDOW_FULLSCREEN)
-                    cv2.setMouseCallback(TITRE, souris, vue.shape[:2])
+                    ouvrir_fenetre(vue.shape[:2], not args.fenetre)
                     fenetre_ouverte[0] = True
                 cv2.imshow(TITRE, vue)
                 touche = cv2.waitKey(1) & 0xFF

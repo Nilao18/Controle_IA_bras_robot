@@ -332,6 +332,23 @@ def balayer_focus(cap, device, pas=12, mini=None):
     return meilleur[0]
 
 
+def poser_focus(cap, device, focus=FOCUS_SERVICE, bavard=True):
+    """Pose la mise au point de service, et dit celle qu'elle remplace.
+
+    Ouvrir la camera remet ses controles a leur defaut, et le defaut du
+    focus (550) est net a 6 cm : sans cette consigne, la nettete dependait
+    de ce qu'un autre programme avait laisse.
+    """
+    avant = lire_controle(device, "focus_absolute")
+    v4l2(device, focus_absolute=int(focus))
+    if avant != focus:
+        time.sleep(0.5)                 # le temps que la lentille arrive
+        vider(cap, 4)
+    if bavard:
+        print("mise au point : %s (etait a %s)"
+              % (lire_controle(device, "focus_absolute"), avant))
+
+
 def faire_le_point(cap, device, secondes=5.0):
     """Autofocus sur la scene reelle, puis la valeur trouvee est FIGEE.
 
