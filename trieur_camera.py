@@ -170,6 +170,11 @@ class Flux:
                 return False, None
             return True, self.image
 
+    def derniere(self):
+        """(numero, image). Le numero dit si l'image a deja ete traitee."""
+        with self.verrou:
+            return self.numero, self.image
+
     def attendre(self, n=8, delai=3.0):
         """Attend n images neuves. Rend la derniere."""
         with self.verrou:

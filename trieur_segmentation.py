@@ -123,6 +123,21 @@ def preparer_fond(img_fond):
     return cv2.GaussianBlur(lab_reduit(img_fond), (5, 5), 0)
 
 
+def mediane(canal):
+    """int(np.median(canal)) pour un canal 8 bits, par histogramme.
+
+    Meme valeur, dix fois plus vite : numpy trie partiellement 786 000
+    pixels la ou il n'y a que 256 niveaux a compter. Les six medianes par
+    image faisaient a elles seules plus des trois quarts de la segmentation.
+    """
+    cumul = np.cumsum(cv2.calcHist([canal], [0], None, [256], [0, 256])
+                      .ravel().astype(np.int64))
+    n = int(cumul[-1])
+    bas = int(np.searchsorted(cumul, (n - 1) // 2 + 1))
+    haut = int(np.searchsorted(cumul, n // 2 + 1))
+    return (bas + haut) // 2
+
+
 def ecarts(img, fond):
     """(ecart de luminance, ecart de couleur) par rapport au fond.
 
@@ -135,9 +150,9 @@ def ecarts(img, fond):
     # canal ramene a la mediane du fond
     e = []
     for i in range(3):
-        c = lab[..., i].astype(np.int16)
-        cf = fond[..., i].astype(np.int16)
-        e.append(np.abs(c + (int(np.median(cf)) - int(np.median(c))) - cf))
+        c, cf = cv2.extractChannel(lab, i), cv2.extractChannel(fond, i)
+        decalage = mediane(cf) - mediane(c)
+        e.append(np.abs(c.astype(np.int16) + decalage - cf.astype(np.int16)))
     return e[0], e[1] + e[2]
 
 

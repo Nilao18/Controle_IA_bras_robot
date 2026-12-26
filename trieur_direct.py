@@ -282,11 +282,18 @@ def mesure_carte(img, piece, mm_par_px):
     # 4 % de rouge, contre 30 % quand la carte est alignee.
     H, W = img.shape[:2]
     angle = float(piece.angle)
-    exterieur = cv2.boxPoints((centre, (dims[0], dims[1]), angle))
-    interieur = cv2.boxPoints((centre, (dims[0] * 0.84, dims[1] * 0.88), angle))
-    anneau = np.zeros((H, W), np.uint8)
-    cv2.fillPoly(anneau, [np.int32(exterieur)], 255)
-    cv2.fillPoly(anneau, [np.int32(interieur)], 0)
+    exterieur = np.int32(cv2.boxPoints((centre, (dims[0], dims[1]), angle)))
+    interieur = np.int32(cv2.boxPoints(
+        (centre, (dims[0] * 0.84, dims[1] * 0.88), angle)))
+    # Seule l'emprise de la carte est convertie, pas l'image entiere.
+    x0, y0 = np.maximum(exterieur.min(axis=0), 0)
+    x1, y1 = np.minimum(exterieur.max(axis=0) + 1, (W, H))
+    if x1 <= x0 or y1 <= y0:
+        return False, petit, grand, 0.0
+    img = img[y0:y1, x0:x1]
+    anneau = np.zeros(img.shape[:2], np.uint8)
+    cv2.fillPoly(anneau, [exterieur - (x0, y0)], 255)
+    cv2.fillPoly(anneau, [interieur - (x0, y0)], 0)
     if cv2.countNonZero(anneau) < 50:
         return False, petit, grand, 0.0
 
@@ -297,7 +304,8 @@ def mesure_carte(img, piece, mm_par_px):
     part = float(np.count_nonzero(rouge)) / max(1, cv2.countNonZero(anneau))
     return part >= CARTE_ROUGE_MINI, petit, grand, part
 
-_derniere = [None]
+_derniere = [None]          # derniere image affichee, brute
+_numero = [0]               # son numero, pour ne l'encoder qu'une fois
 _etat = ["demarrage"]
 _demande_fond = [False]
 _arret = [False]
@@ -464,6 +472,70 @@ class Classifieur:
         # la serie qui ouvre le catalogue des descriptions. Rendre le
         # nom de dossier ne menait a rien.
         return libelle(nom), VERT, detail, libelle(nom)
+
+
+class Memoire:
+    """Garde la reponse du reseau tant que la piece n'a pas change.
+
+    Le reseau coute 116 ms par piece sur la carte, et il etait consulte pour
+    chaque piece a chaque image, meme quand rien ne bougeait sur le plateau.
+
+    Une piece est tenue pour la meme si son cadre n'a pas bouge et si sa
+    vignette reduite est identique au bruit pres. Une piece remplacee par
+    une autre au meme endroit change la vignette, donc est relue aussitot.
+    Par prudence, une reponse ancienne est quand meme redemandee, une piece
+    par image au plus : une erreur ne peut pas rester affichee.
+    """
+
+    COTE = 24
+    BOUGE_PX = 6
+    ECART_MOYEN = 4.0       # niveaux sur 255
+    ECART_LOCAL = 24.0      # une petite zone qui change suffit
+    RELIRE_S = 2.0
+
+    def __init__(self, clf):
+        self.clf = clf
+        self.connues = []   # [boite, vignette, proba, instant]
+
+    def _vignette(self, img, boite):
+        x, y, l, h = boite
+        zone = img[max(0, y):y + h, max(0, x):x + l]
+        return cv2.resize(zone, (self.COTE, self.COTE),
+                          interpolation=cv2.INTER_AREA).astype(np.int16)
+
+    def classer(self, img, trouvees):
+        t = time.time()
+        fiches, a_lire = [], []
+        for n, q in enumerate(trouvees):
+            v = self._vignette(img, q.boite)
+            fiche = None
+            for k in self.connues:
+                if max(abs(a - b) for a, b in zip(k[0], q.boite)) > self.BOUGE_PX:
+                    continue
+                e = np.abs(k[1] - v)
+                if e.mean() < self.ECART_MOYEN and e.max() < self.ECART_LOCAL:
+                    # La reference reste l'image CLASSEE : une derive lente
+                    # finit ainsi par depasser le seuil.
+                    fiche = k
+                    break
+            if fiche is None:
+                fiche = [q.boite, v, None, t]
+                a_lire.append(n)
+            fiches.append(fiche)
+        anciennes = [n for n, f in enumerate(fiches)
+                     if f[2] is not None and t - f[3] > self.RELIRE_S]
+        if anciennes and not a_lire:
+            n = min(anciennes, key=lambda i: fiches[i][3])
+            fiches[n] = [trouvees[n].boite,
+                         self._vignette(img, trouvees[n].boite), None, t]
+            a_lire.append(n)
+        if a_lire:
+            probas = self.clf.classer(
+                [seg.decouper(img, trouvees[n]) for n in a_lire])
+            for n, p in zip(a_lire, probas):
+                fiches[n][2] = p
+        self.connues = fiches
+        return [f[2] for f in fiches]
 
 
 _boutons = []            # (x, y, l, h, action) dans le repere de l'image
@@ -673,6 +745,8 @@ def annoter(img, resultats, ms_seg, ms_ia, etat, reserve_haut=0):
                   else "   %d ecartee(s) sur une carte" % _reglages["masquees"],
                   ms_seg, ms_ia, seg.SEUIL_L, seg.SEUIL_AB,
                   _reglages["pose"], _reglages["gain"], _reglages["brules"]))
+    if _reglages.get("cadence"):
+        bandeau += "   %.1f img/s" % _reglages["cadence"]
     H = out.shape[0]
     cv2.rectangle(out, (0, H - 64), (out.shape[1], H), (20, 20, 20), -1)
     cv2.putText(out, bandeau, (14, H - 38), cv2.FONT_HERSHEY_SIMPLEX,
@@ -736,7 +810,35 @@ document.addEventListener('keydown',ev=>{
 </script></body></html>"""
 
 
+def publier(vue):
+    """Met une image a disposition de la page. Elle ne sera encodee que si
+    quelqu'un la demande : le JPEG etait fabrique a chaque tour, page
+    ouverte ou non."""
+    _derniere[0] = vue
+    _numero[0] += 1
+
+
 class Page(BaseHTTPRequestHandler):
+    _verrou = threading.Lock()
+    _jpeg = (0, None)
+    _servie = {}            # adresse -> numero de la derniere image envoyee
+
+    @classmethod
+    def jpeg(cls, client):
+        """L'image courante, en attendant un peu si ce client l'a deja."""
+        fin = time.time() + 0.5
+        while cls._servie.get(client) == _numero[0] and time.time() < fin:
+            time.sleep(0.01)
+        with cls._verrou:
+            numero, vue = _numero[0], _derniere[0]
+            if vue is None:
+                return None
+            if cls._jpeg[0] != numero:
+                cls._jpeg = (numero, cv2.imencode(
+                    ".jpg", vue, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes())
+            cls._servie[client] = numero
+            return cls._jpeg[1]
+
     def log_message(self, *_):
         pass
 
@@ -768,7 +870,7 @@ class Page(BaseHTTPRequestHandler):
             _commandes.append((quoi, 1 if sens > 0 else -1))
             return self._texte("%s %s" % (quoi, "+" if sens > 0 else "-"))
         if self.path.startswith("/image"):
-            img = _derniere[0]
+            img = self.jpeg(self.client_address[0])
             if img is None:
                 self.send_error(503)
                 return
@@ -897,6 +999,23 @@ def noter_reglages(img, evenement):
                        100.0 * np.mean(img[::8, ::8].max(axis=2) >= 254)))
     except Exception as e:                  # un journal ne doit rien casser
         print("  journal des reglages : %s" % e)
+
+
+TOUCHES = {"+": ("pose", 1), "=": ("pose", 1), "-": ("pose", -1),
+           "g": ("gain", 1), "b": ("gain", -1),
+           "l": ("lum", 1), "m": ("lum", -1),
+           "c": ("coul", 1), "v": ("coul", -1)}
+
+
+def traiter_touche(touche):
+    """Rend True s'il faut quitter."""
+    if touche in (ord("q"), 27):
+        return True
+    if touche == ord("f"):
+        _demande_fond[0] = True
+    elif chr(touche) in TOUCHES:
+        _commandes.append(TOUCHES[chr(touche)])
+    return False
 
 
 def ouvrir_fenetre(forme, plein_ecran=True):
@@ -1073,9 +1192,9 @@ def main():
                 vue = annoter(img, [], 0, 0, _etat[0])
                 consigne_en_grand(vue, "DEGAGE LE PLATEAU",
                                   "photo du fond dans %d s" % reste)
-                _derniere[0] = cv2.imencode(
-                    ".jpg", vue, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+                publier(vue)
                 if args.hdmi:
+                    vue = vue.copy()
                     # La fenetre ne s'ouvrait qu'une fois le fond pris :
                     # lance par l'icone, rien ne disait de degager.
                     dessiner_boutons(vue)
@@ -1090,6 +1209,9 @@ def main():
             time.sleep(0.05)
 
     hauteur_barre = [0]
+    memoire = Memoire(clf)
+    deja_vue, deja_montre = None, None
+    instants = []                   # dates des dernieres images traitees
     fond = None
     try:
         while not _arret[0]:
@@ -1124,10 +1246,30 @@ def main():
                     flux.attendre(3, delai=1.5)
                 regle = "%s%s" % (quoi, "+" if sens > 0 else "-")
 
-            ok, img = flux.read()
-            if not ok:
+            numero_img, img = flux.derniere()
+            if img is None:
                 time.sleep(0.05)
                 continue
+            # La camera donne environ quatre images par seconde. Refaire le
+            # travail sur une image deja traitee ne change rien au resultat :
+            # on ne redessine que si l'affichage a change (bouton survole,
+            # description ouverte, carte lue).
+            montre = (_etat[0], _dernier_clic[0], _survol[0], sorted(_bascule),
+                      [e[1] for e in lecteur.memoire], seg.SEUIL_L,
+                      seg.SEUIL_AB, id(fond))
+            if numero_img == deja_vue and montre == deja_montre:
+                if args.hdmi and fenetre_ouverte[0]:
+                    if traiter_touche(cv2.waitKey(15) & 0xFF):
+                        break
+                else:
+                    time.sleep(0.01)
+                continue
+            if numero_img != deja_vue:
+                instants = instants[-9:] + [time.time()]
+                if len(instants) > 2:
+                    _reglages["cadence"] = ((len(instants) - 1)
+                                            / max(1e-3, instants[-1] - instants[0]))
+            deja_vue, deja_montre = numero_img, montre
             if regle:
                 noter_reglages(img, regle)
 
@@ -1180,8 +1322,7 @@ def main():
             ms_seg = int(1000 * (time.time() - t0))
 
             t1 = time.time()
-            decoupes = [seg.decouper(img, q) for q in trouvees]
-            probas = clf.classer(decoupes)
+            probas = memoire.classer(img, trouvees)
             ms_ia = int(1000 * (time.time() - t1))
 
             resultats = []
@@ -1250,11 +1391,11 @@ def main():
 
             vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0],
                           reserve_haut=hauteur_barre[0])
-            _derniere[0] = cv2.imencode(
-                ".jpg", vue, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+            publier(vue)
 
             if args.hdmi:
-                vue = vue.copy()
+                if not args.sans_serveur:       # la page garde l'image nue
+                    vue = vue.copy()
                 dessiner_boutons(vue)
                 hauteur_barre[0] = (_boutons[0][1] + _boutons[0][3] + 30
                                     if _boutons else 0)
@@ -1262,27 +1403,8 @@ def main():
                     ouvrir_fenetre(vue.shape[:2], not args.fenetre)
                     fenetre_ouverte[0] = True
                 cv2.imshow(TITRE, vue)
-                touche = cv2.waitKey(1) & 0xFF
-                if touche in (ord("q"), 27):
+                if traiter_touche(cv2.waitKey(1) & 0xFF):
                     break
-                elif touche == ord("f"):
-                    _demande_fond[0] = True
-                elif touche in (ord("+"), ord("=")):
-                    _commandes.append(("pose", +1))
-                elif touche == ord("-"):
-                    _commandes.append(("pose", -1))
-                elif touche == ord("g"):
-                    _commandes.append(("gain", +1))
-                elif touche == ord("b"):
-                    _commandes.append(("gain", -1))
-                elif touche == ord("l"):
-                    _commandes.append(("lum", +1))
-                elif touche == ord("m"):
-                    _commandes.append(("lum", -1))
-                elif touche == ord("c"):
-                    _commandes.append(("coul", +1))
-                elif touche == ord("v"):
-                    _commandes.append(("coul", -1))
 
             if _arret[0]:
                 print("\nArret demande depuis la page.")
