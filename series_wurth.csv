@@ -1,0 +1,487 @@
+serie,prefixe,description
+WA-BCMC,WA,"Supports de piles bouton 2016, 2020, 2025, 2032, 2430, 2450, CMS ou THT, vertical ou horizontal, en métal ou avec isolant plastique"
+WA-BCPH,WA,"Supports de piles bouton 2016, 2020, 2025, 2032, 2430, 2450, CMS ou THT, vertical ou horizontal, en métal ou avec isolant plastique"
+WA-CHAD,WA,"Porte-câbles auto-adhésifs, version miniature, fixation de câbles sur surface par collage, accessoire de gestion de câbles"
+WA-CHCL,WA,"Clip de maintien de câble, fixation simple de câbles, accessoire de gestion de câbles"
+WA-CHEP,WA,"Porte-câble avec protection d'arête, fixation de câble sur bord de tôle, protège le câble contre les arêtes vives"
+WA-CHFCHAD,WA,"Serre-câbles pour nappe, version miniature, amovible ou avec tête de flèche (arrow head), base auto-adhésive, accessoire de gestion de nappes"
+WA-CHSN,WA,"Porte-câbles à encliqueter (snap-on), version miniature, avec ou sans verrouillage supérieur, montage rapide dans un trou ou sur panneau"
+WA-CHTW,WA,"Torsadeur de câbles, version avec base auto-adhésive ou sur entretoise (standoff), maintien et regroupement des câbles, accessoire de gestion de câbles"
+WA-CLUG,WA,"Cosses tubulaires pour câble, cosse tubulaire coudée à 90°, connexion de câbles par sertissage, accessoire de câblage"
+WA-CTIB,WA,"Embases pour collier de serrage, version une ou deux voies, auto-adhésives ou à visser, fixation de câbles"
+WA-EXRV,WA,"Rivets d'expansion plastique, rivets à encliqueter (snap rivet), fixation de PCB ou de panneaux, option noire"
+WA-FCHSN,WA,"Serre-câbles pour nappe avec tête de flèche (arrow head), fixation par encliquetage, accessoire de gestion de nappes"
+WA-HEX,WA,"Écrous de blocage hexagonaux, vis de blocage hexagonales, visserie de fixation, accessoire mécanique"
+WA-HST,WA,"Gaines thermorétractables en polyoléfine ou en PVC, isolation et protection de câbles et de connexions, accessoire de câblage"
+WA-MTAB,WA,"Cosse à lame pour circuit imprimé, accessoire de connexion"
+WA-PCCA,WA,"Capuchons de protection pour connecteurs USB et capuchons pour trous borgnes, protège contre la poussière et les salissures"
+WA-SBRIE,WA,"Entretoises en laiton (tige), filetage interne / externe, métrique, UNC ou auto-taraudeur, entretoise pour PCB"
+WA-SBRII,WA,"Entretoises en laiton, filetage interne / interne, métrique ou UNC, entretoise pour PCB"
+WA-SBRRO,WA,"Entretoises rondes en laiton ou en aluminium, entretoise pour PCB"
+WA-SCAP,WA,"Capuchons de recouvrement (noir), capuchon d'espacement pour entretoises CMS en acier"
+WA-SCRW,WA,"Vis à tête cylindrique bombée, visserie de fixation pour Entretoise"
+WA-SLED,WA,"Entretoises pour LED 3 mm et 5 mm, maintien de la LED à distance du PCB, entretoise pour PCB"
+WA-SMCH,WA,"Porte-câble CMS, montage en surface sur PCB, accessoire de gestion de câbles"
+WA-SMSA,WA,"Entretoises CMS en acier, avec trou traversant ou filetage interne, brasables en refusion, entretoise pour PCB"
+WA-SMSE,WA,"Entretoises CMS en acier, tige externe Ø3,0 mm ou filetage externe M3, entretoise pour PCB"
+WA-SMSI,WA,"Entretoises CMS en acier, filetage interne M1,6 à M3, fermées en haut ou en bas, entretoise pour PCB"
+WA-SMSR,WA,"Entretoises CMS en acier, version inversée (reverse) sans butée, Ø2,7 à Ø3,2 mm ou M3, entretoise pour PCB"
+WA-SMSSR,WA,"Entretoises CMS en acier Ø2,15 mm interne sans butée, rivet à encliqueter associé, entretoise pour PCB"
+WA-SMST,WA,"Entretoises CMS en acier, fermées en bas ou internes sans butée, Ø1,8 à Ø5,1 mm, entretoise pour PCB"
+WA-SNAD,WA,"Entretoise à encliqueter avec butée, auto-adhésive, entretoise pour PCB"
+WA-SNFR,WA,"Entretoise à encliqueter avec butée, montage inversé (par l'autre face), entretoise pour PCB"
+WA-SNRM,WA,"Entretoise fixée par rivet à encliqueter, entretoise pour PCB"
+WA-SNSH,WA,"Entretoise à encliqueter avec fixation par vis, maintien de coin ou de bord de PCB, vis pour trou Ø2,9 mm"
+WA-SNSN,WA,"Entretoise Snap-in avec butée, verrouillage aux deux extrémités, version à fente (keyslot), entretoise pour PCB"
+WA-SNSR,WA,"Entretoise plastique auto-retenue, entretoise pour PCB"
+WA-SNTE,WA,"Entretoise à encliqueter avec butée, écrou hexagonal en plastique, entretoise pour PCB"
+WA-SNTI,WA,"Entretoises en plastique, filetage métrique interne / clip, entretoise pour PCB"
+WA-SPAIE,WA,"Entretoises en plastique, filetage interne / externe ou interne / interne, entretoise pour PCB"
+WA-SPAII,WA,"Entretoises en plastique, filetage interne / interne, entretoise pour PCB"
+WA-SPARO,WA,"Entretoises rondes en plastique, version auto-retenue, entretoise pour PCB"
+WA-SSTIE,WA,"Entretoises en acier, tige à filetage interne / externe, métrique ou UNC, entretoise pour PCB"
+WA-SSTII,WA,"Entretoises en acier, tige à filetage interne / interne, métrique ou UNC, entretoise pour PCB"
+WCAP-AI3H,WCAP,Condensateur aluminium électrolytique Snap-In Long Life +105 °C
+WCAP-AIE8,WCAP,Condensateur aluminium électrolytique Snap-In Long Life +85 °C
+WCAP-AIG5,WCAP,Condensateur aluminium électrolytique Snap-In General Purpose +105 °C
+WCAP-AIG8,WCAP,Condensateur aluminium électrolytique Snap-In Usage Général +85 °C
+WCAP-AS5H,WCAP,Condensateur aluminium électrolytique CMS Long Life +105 °C
+WCAP-ASLI,WCAP,Condensateur aluminium électrolytique CMS Low Impedance +105 °C
+WCAP-ASLL,WCAP,Condensateur aluminium électrolytique CMS Low Impedance & Long Life +105 °C
+WCAP-ASLU,WCAP,Condensateur aluminium électrolytique CMS Faible fuite +85 °C
+WCAP-ASNP,WCAP,Condensateur aluminium électrolytique CMS Non-Polar +85 °C
+WCAP-AT1H,WCAP,Condensateur aluminium électrolytique radial THT Long Life +105 °C
+WCAP-ATET,WCAP,Condensateur aluminium électrolytique radial THT High Temperature +125 °C
+WCAP-ATG5,WCAP,Condensateur aluminium électrolytique radial THT Usage Général +105 °C
+WCAP-ATG8,WCAP,Condensateur aluminium électrolytique radial THT General Purpose +85 °C
+WCAP-ATLI,WCAP,Condensateur aluminium électrolytique radial THT Low Impedance +105 °C
+WCAP-ATLL,WCAP,Condensateur aluminium électrolytique radial THT Long Life +105 °C
+WCAP-ATUL,WCAP,Condensateur aluminium électrolytique radial THT Faible fuite & Longue durée de vie +105 °C
+WCAP-AWG5,WCAP,Condensateur aluminium électrolytique à vis (Screw) +105 °C
+WCAP-AWG8,WCAP,Condensateur aluminium électrolytique à vis (Screw) +85 °C
+WCAP-CSGP,WCAP,"Condensateur MLCC, céramique CMS usage général, tailles variées, classes NP0/X7R/X5R, tensions variées"
+WCAP-CSMH,WCAP,Condensateur céramique CMS moyenne et haute tension - 250V à 3000V
+WCAP-CSRF,WCAP,"Condensateur MLCC, céramique CMS, NP0, tailles 0201 et 0402, facteur Q élevé, faible ESR"
+WCAP-CSSA,WCAP,"Condensateur MLCC, condensateur céramique de sécurité, tailles 1808, 1812, 2211, classes NP0 et X7R"
+WCAP-CSST,WCAP,"Condensateur MLCC, céramique CMS, terminaison souple, meilleure résistance aux vibrations et à la flexion"
+WCAP-FTBE,WCAP,"Condensateur film, THT boîtier polyester, Usage Général 105 °C, tolérance 10 %, 6 tailles"
+WCAP-FTBP,WCAP,"Condensateur film, THT boîtier polypropylène, usage général 105 °C, tolérance 5 %, 5 tailles"
+WCAP-FTDB,WCAP,"Condensateur film DC-Link, polypropylène métallisé (MKP)"
+WCAP-FTX2,WCAP,"Condensateur film, condensateur de sécurité MKP X2, AC 275 V, 10 %, 105 °C, 7 tailles"
+WCAP-FTXH,WCAP,"Condensateur film X2, polypropylène métallisé (MKP), version THB (robuste à la chaleur et à l'humidité), antiparasitage secteur"
+WCAP-FTXX,WCAP,"Condensateur film, condensateur de sécurité MKP X2, AC 310 V, 10 %, 105 °C, 7 tailles"
+WCAP-FTY2,WCAP,"Condensateur film Y2/X1, condensateur de sécurité, antiparasitage secteur"
+WCAP-HSAH,WCAP,Condensateur hybride polymère CMS Advanced High Temperature +125 °C
+WCAP-HSG5,WCAP,Condensateur hybride polymère CMS Usage Général +105 °C
+WCAP-HTAH,WCAP,Condensateur hybride polymère radial THT Advanced High Temperature +125 °C
+WCAP-HTG5,WCAP,Condensateur hybride polymère radial THT General Purpose +105 °C
+WCAP-PHGP,WCAP,"Condensateur aluminium polymère CMS H-Chip General Purpose VDC 6,3V max"
+WCAP-PHLE,WCAP,Condensateur aluminium polymère CMS H-Chip Faible ESR
+WCAP-PHSE,WCAP,Condensateur aluminium polymère CMS H-Chip Super Low ESR
+WCAP-PSHP,WCAP,Condensateur aluminium polymère CMS High Ripple Current
+WCAP-PSLC,WCAP,Condensateur aluminium polymère CMS Large Capacitance
+WCAP-PSLP,WCAP,Condensateur aluminium polymère CMS Low Profile
+WCAP-PT5H,WCAP,Condensateur aluminium polymère radial THT Long Life
+WCAP-PTG5,WCAP,Condensateur aluminium polymère radial THT General Purpose +105 °C
+WCAP-PTHR,WCAP,Condensateur aluminium polymère radial THT Low ESR & High Voltage
+WCAP-PTHT,WCAP,Condensateur aluminium polymère radial THT High Temperature +125 °C
+WCAP-SISC,WCAP,"Supercondensateur EDLC, technologie snap-in, très grande capacité jusqu'à 350 F"
+WCAP-STSC,WCAP,"Supercondensateur EDLC, grande capacité jusqu'à 50 F, longue durée de vie jusqu'à 500k cycles"
+WE-ACHC,WE,"Inductance de puissance à air, bobine à air, fil plat, très fort courant jusqu'à 40 A, facteur Q élevé supérieur à 160"
+WE-AEFA,WE,"Ferrite axiale antiparasite Automotive ,NiZn"
+WE-AENA,WE,"Ferrite axiale antiparasite automotive, version nanocristalline, filtrage basses fréquences"
+WE-AFB,WE,"Ferrite pour câble, tube LFS, noyau plein version MnZn, existe aussi en tube NiZn"
+WE-AFB LFS,WE,"Cœur de ferrite pour câble basse fréquence, matériau MnZn"
+WE-ASI,WE,"Inductance CMS bobinée, self AS-Interface (bus de terrain)"
+WE-BAL,WE,"Composant LTCC, balun, 2,4 GHz, 5,8 GHz, adaptation d'impédance"
+WE-BMS,WE,"Transformateur LAN discret pour gestion de batterie (BMS) avec self de mode commun intégrée, isolation 4,3 kV, AEC-Q200"
+WE-BPF,WE,"Composant LTCC, filtre passe-bande, 2,4 GHz, 5,2 GHz, 5,8 GHz"
+WE-CAIR,WE,"Self à air, facteur Q deux fois supérieur à la version KI, fréquence de résonance élevée, fort courant jusqu'à 40 A"
+WE-CAR-TEC,WE,Ferrite à clipser automotive
+WE-CBA,WE,Chip Bead Ferrite automotive
+WE-CBF,WE,"Ferrite pour PCB, tailles 0402 à 1812, haute vitesse, large bande, fort courant jusqu'à 9,6 A"
+WE-CBF HF,WE,"Ferrite PCB hautes fréquences, Tailles 0402 et 0603, impédance 3 fois plus élevée à 1 GHz, haute vitesse, large bande, fort courant"
+WE-CCMF,WE,"Self de mode commun à forte atténuation en mode commun à 2,45 GHz, réduit le bruit des lignes de données haute vitesse comme l'USB3, évite les interférences Wifi/Bluetooth"
+WE-CF,WE,Scotch CEM Cuivre/ aluminium
+WE-CFWI,WE,"Inductance couplée, fil plat, pertes DC plus faibles, fort courant proche de 40 A, jusqu'à 150 °C"
+WE-CHSA,WE,"Inductance de puissance CMS automotive, noyau en tige blindée"
+WE-CLFS,WE,"Filtre secteur CEM, intégré, 250 VAC jusqu’à 20 A, configurations simple étage, simple étage avancé et double étage, option faible courant de fuite"
+WE-CMAHV,WE,Self de mode commun automotive Haute tension
+WE-CMANC,WE,Self de mode commun automotive Nanocristalin
+WE-CMB,WE,"Self de mode commun, matériau MnZn ou NiZn, fort courant jusqu'à 35 A, max 39 mH, tailles XS à XXL, variantes HC (petite taille, fort courant), HV (haute tension jusqu'à 22 A, 760 Vac)"
+WE-CMBH,WE,"Self de mode commun, identique à la CMB mais en version horizontale, profil bas 22 mm, 250 Vac"
+WE-CMBHC,WE,Self de mode commun secteur MnZn Fort courant
+WE-CMBHV,WE,Self de mode commun secteur MnZn Haute tension 760VAC/1000VDC
+WE-CMBNC,WE,"Self de mode commun, matériau nanocristallin, fort courant jusqu'à 38 A, inductance élevée jusqu'à 190 mH, tailles XS à XXL, 250 Vac"
+WE-CMBNiZn,WE,Self de mode commun secteur NiZn
+WE-CMDC,WE,"Self de mode commun, profil bas, fort courant jusqu'à 8 A"
+WE-CMS,WE,Self de mode commun CMS / réseau de perles de ferrite deux fils DC fort courant
+WE-CNSA,WE,Self de mode commun petite taille haute vitesse Automotive
+WE-CNSW,WE,"Self de mode commun, application USB, 0603 plus petite self de mode commun, jusqu'à 2 A, variante HF pour signaux haute vitesse USB 3.0"
+WE-CNSW HF,WE,Self de mode commun petite taille haute vitesse Version Haute fréquence
+WE-CPU,WE,"Blindage magnétique, plaque de ferrite pleine pour CPU ou CI, solution de mise à niveau (retrofit)"
+WE-CSGS,WE,"Joint CEM, joint à bande de contact"
+WE-CSIM,WE,"Inductance CMS multiphase, applications d'alimentation multiphase"
+WE-D-SUB-Filter,WE,Connecteur D-SUB filtré
+WE-DCT,WE,"Inductance toroïdale couplée fort courant, saturation élevée, pour convertisseur SEPIC/flyback"
+WE-DD,WE,"Inductance couplée, basée sur les tailles WE-PD, 2 configurations internes différentes"
+WE-DPC,WE,"Inductance couplée, double self de puissance, petit boîtier, variante HV avec isolation 1,5 kV"
+WE-DPCHV,WE,"Inductance couplée, double self de puissance CMS, version haute tension (HV)"
+WE-EEL,WE,"Clip métallique de mise à la terre, contact de masse CEM"
+WE-EGS,WE,"Joint CEM en élastomère, environnements humides"
+WE-EMIP,WE,"Patch CEM, solution de blindage ou d'absorption Electrique et Magnetique"
+WE-EPLE,WE,"Connecteur USB 2.0 filtré intégrant une protection TVS, CMC sur les bus de données, filtrage différentiel de l'alimentation"
+WE-ExB,WE,"Self de mode commun, double noyau (MnZn & NiZn) pour étendre la plage de fréquence d'atténuation, 250 Vac"
+WE-FAMI,WE,"Inductance de puissance THT, inductance mixte ferrite/alliage, fort courant, RDC plus faible"
+WE-FAS,WE,"Blindage magnétique, ferrite flexible pour absorber les perturbations EMI, facile à découper ; variante RFID pour optimiser le rayonnement de l'antenne RFID et variante thermique pour la dissipation thermique des CPU"
+WE-FC,WE,"Self de mode commun, plus grande taille que la TFC, bobinage deux chambres, atténuation en mode différentiel plus élevée, 2 A, 250 V AC"
+WE-FCAC,WE,"Ferrite sur câble, clip métallique ou plastique, fixation mécanique pour WE-FLAT"
+WE-FCLP,WE,"Self de mode commun, profil bas hauteur max 14,5 mm, jusqu'à 100 mH, inductance de fuite élevée, jusqu'à 2,4 A, 250 V AC"
+WE-FI,WE,"Self de filtrage jusqu'à 9 A, utilisation en basses fréquences, noyau en poudre de fer"
+WE-FLAT,WE,"Ferrite pour câble, noyau plein pour application câble plat, aussi pour PCB flexible"
+WE-FNCS,WE,"Feuille en nanocristalline flexible, blindage CEM / absorbeur, faible épaisseur"
+WE-FSFS,WE,"Blindage magnétique, ferrite frittée flexible, forte redirection du flux magnétique pour applications RFID et recharge sans fil"
+WE-GF,WE,"Inductance de puissance non blindée, bobinée et moulée plastique, gamme d'inductance plus élevée que le multicouche, pour oscillateurs et filtrage"
+WE-GFH,WE,"Inductance de puissance non blindée, bobinée et moulée plastique, courant plus élevé que la GF"
+WE-GS,WE,"Joint CEM, environnements hostiles"
+WE-HCC,WE,"Inductance de puissance fort courant, cube blindé à noyau barreau, haute performance/rendement, applications de commande moteur, solution économique"
+WE-HCF,WE,"Inductance de puissance fort courant, solution fil de Litz plat et fil rond, jusqu'à 125 A Isat et 47 uH"
+WE-HCFAT,WE,"Inductance THT fil plat très fort courant, Version Automotive"
+WE-HCFT,WE,"Inductance de puissance à fort courant, jusqu'à 75 A, valeur inductive élevée, version THT fil rond et fil plat"
+WE-HCI,WE,"Inductance de puissance fort courant, fil plat, haute performance/rendement, courant nominal jusqu'à 41,5 A, saturation jusqu'à 65 A, faible RDC"
+WE-HCIA,WE,"Inductance CMS blnidée fil plat, version automotive"
+WE-HCIM,WE,"Inductance CMS blindée fil plat, multiphase"
+WE-HCM,WE,"Inductance de puissance à fort courant, application haute fréquence, valeur inductive faible, large gamme de tailles"
+WE-HCMD,WE,"Inductance CMS fort courant, fil plat, moulée pour application TLVR"
+WE-HEPA,WE,HEPC version Automotive
+WE-HEPC,WE,"Inductance de puissance à ferrite blindée haut rendement, profil bas"
+WE-HIC,WE,Dissipateur thermique pour circuits intégrés format carré
+WE-HICI,WE,"Dissipateur thermique pour circuits intégrés format carré, avec Interface thermique appliquée"
+WE-HIDA,WE,"Inductance pour amplificateur classe D, inductance fort courant pour amplificateur numérique"
+WE-HTO,WE,Dissipateur thermique pour transistors (boîtiers TO)
+WE-HTOI,WE,Dissipateur thermique pour transistors (boîtiers TO) avec Interface thermique
+WE-KI,WE,"Inductance RF, facteur Q élevé, inductance bobinée sur céramique, tailles 0402 à 1008, variante HC pour courant plus élevé et RDC plus faible"
+WE-KIHC,WE,"Inductance CMS bobinée sur céramique, version fort courant"
+WE-LAN,WE,"Transformateur LAN discret, 10/100/1000 BT, isolation 1,5 kV à 6 kV, isolation haute tension pour le médical, version HPLE pour une atténuation plus élevée, non-PoE, PoE et PoE++ jusqu'à 2 A, variante 10G"
+WE-LANMX,WE,"LAN intégré, connecteur LAN M12 pour environnements hostiles, IP67, 10/100Base-T"
+WE-LF,WE,"Self de mode commun avec boîtier plastique, isolation plus élevée, versions verticale et horizontale, 250 Vac, existe aussi en CMS"
+WE-LFSMD,WE,"Self de mode commun secteur CMS, cœur NiZn"
+WE-LHCA,WE,Version Automotive de la LHMI
+WE-LHMD,WE,"Inductance pour amplificateur classe D, moulée profil bas fort courant, pour filtre de sortie d'amplificateurs audio numériques, faible distorsion"
+WE-LHMI,WE,"Inductance de puissance fort courant, inductance moulée profil bas, taille compacte, fil rond, inductance et courant de saturation élevés au-delà de 120 A"
+WE-LPCC,WE,"Self de mode commun, profil bas 12 mm, fort courant 23,5 A, 250 V AC"
+WE-LPF,WE,"Composant LTCC, filtre passe-bas, 900 MHz, 2,4 GHz, 5,8 GHz"
+WE-LQ,WE,"Inductance de filtrage ou de puissance non blindée, petit boîtier, fort courant comparé à la MI"
+WE-LQFS,WE,"Inductance de puissance, LQ entièrement blindée, 3 tailles, version blindée de la LQ, Isat plus élevé que la TPC"
+WE-LQS,WE,"Inductance de puissance, même technologie que la LQ mais semi-blindée, profil bas, saturation douce, économique, large gamme de tailles et de valeurs"
+WE-LQSA,WE,LQS version Automotive
+WE-LQSECO,WE,Version faible coût de la LQS pour des gros volumes
+WE-LQSH,WE,"Inductance de puissance, LQS à courant de saturation élevé, 4 tailles, courant de saturation 70 % plus élevé que la LQS"
+WE-LS,WE,"Mousse conductrice, joint CEM, blindage et mise à la masse"
+WE-LT,WE,"Joint CEM, joint à bande de contact, usage intérieur"
+WE-LTS,WE,Joint CEM en mousse conductrice pour la mise a la masse de connecteur D-Sub
+WE-MAIA,WE,MAPI Automotive
+WE-MAPI,WE,"Inductance de puissance, inductance en alliage métallique, forte densité d'intégration, courant de saturation 4 fois plus élevé pour une même taille, version moulée haute température AEC-Q200 Grade 0"
+WE-MCA,WE,"Composant LTCC, antenne, 400 MHz à 5,8 GHz"
+WE-MCI,WE,"Inductance RF ceramique multilayer, Inductance RF économique"
+WE-MCRI,WE,"Inductance couplée, moulée, conception compacte pour fort courant jusqu'à 17 A"
+WE-MI,WE,"Self de filtrage, multicouche, filtre des fréquences plus basses que la CBF, signaux de données faible courant, tailles 0603, 0805, 1206"
+WE-MK,WE,"Inductance RF, économique, céramique multicouche, tailles 0201 à 0603"
+WE-MLS,WE,"Ferrite multi-lignes permettant de combiner les impédances ou utilisable comme self de mode commun 8 A économique, haute impédance en ligne simple, courant impulsionnel 100 A@8 ms"
+WE-MPSA,WE,MPSB version Automotive
+WE-MPSB,WE,"Tailles 0603 à 3312, fort courant, courant d'appel spécifié, ferrite pour PCB"
+WE-MTCI,WE,"Inductance couplée, rapport multi-spires 1:1,5 à 1:3, isolation fonctionnelle 800 V pour flyback ou buck-boost avec enroulement auxiliaire"
+WE-MXGA,WE,MXGI version Automotive
+WE-MXGI,WE,"Inductance moulée de puissance CMS Très faible perte, materieau nano-crystallin, optimisé pour DC/DC haute fréquence"
+WE-NCC,WE,"Ferrites sur cable, coeur de ferrite en materiau Nano-crystalin , pour filtrage basse fréquence"
+WE-NCF,WE,"Ferrite pour câble, tore avec collier nylon, fixation de ferrite fendue"
+WE-OEFA,WE,"Ferrite sur câble solide en forme ovale, materiau NiZn"
+WE-OEFA LFS,WE,"Cœur de ferrite Ovale, materiau MnZn"
+WE-PBF,WE,"RDC très faible, fort courant jusqu'à 18 A, fil plat, robuste aux courants d'appel, ferrite pour PCB"
+WE-PCM,WE,"Gestion thermique, matériau à changement de phase, solide à température ambiante, fluide à température de fonctionnement, interface thermique ultra-fine et propre"
+WE-PD,WE,"Inductance de puissance blindée, empreinte standard de l'industrie, version S embase métallique, version P performance MnZn, version R robuste embase plastique, variante HV pour haute tension"
+WE-PD2,WE,"Self de filtrage, large gamme de tailles et de valeurs d'inductance, solution CMS"
+WE-PD2A,WE,PD 2 en Version Automotive
+WE-PD2HV,WE,PD 2 Version haute tension
+WE-PD2SA,WE,Version blindée de la PD2A pour Automotive
+WE-PD2SR,WE,"Inductance de puissance, version blindée de la WE-PD2, forme et taille différentes de la WE-PD"
+WE-PD3,WE,"Inductance de puissance, composant standard établi de l'industrie, version blindée, me-too, non recommandée pour les nouvelles conceptions"
+WE-PD4,WE,"Inductance de puissance non blindée, composant standard établi de l'industrie, me-too, non recommandée pour les nouvelles conceptions"
+WE-PDA,WE,PD en version automotive
+WE-PDECO,WE,PD en version Cost optimized pour les projets à fort volume
+WE-PDF,WE,"Inductance de puissance, fil plat, courant plus élevé, RDC plus faible, température jusqu'à 150 °C"
+WE-PDHV,WE,"Inductance bobinée blindée Haute tension basée sur la PD, tension jusqu'a 400V"
+WE-PF,WE,"Ferrite PCB, Impédance très élevée en basse fréquence jusqu'à 15 kOhms, fort courant jusqu'à 10 A"
+WE-PLC,WE,"Transformateur CMS pour courants porteurs en ligne, 1 ou 2 canaux"
+WE-PMCI,WE,"Inductance de puissance, inductance chip moulée, petite taille 0603 à 1210, fort courant, RDC la plus faible, régulateurs à découpage rapides"
+WE-PMFI,WE,"Inductance CMS moulée fil plat performance, très petit profil pour application compacte"
+WE-PMI,WE,"Inductance de puissance multicouche, tailles 0603 à 1008, fort courant et faible RDC"
+WE-RCIS,WE,"Self de filtrage, qualification automobile et process CMS"
+WE-RCIT,WE,"Self de filtrage, qualification automobile"
+WE-RFH,WE,"Inductance RF, identique à la RFI mais avec un courant plus élevé"
+WE-RFI,WE,"Inductance RF ou version ferrite, valeur inductive élevée, tailles 0805 et 1008"
+WE-RIB,WE,"Ferrite pour câble, multi-trous, produit historique, transformateur de signal"
+WE-RJ45LAN,WE,"Embase RJ45 LAN à transformateur intégré (magnétiques intégrés), connecteur Ethernet, gain de place sur le PCB"
+WE-SAFB,WE,"Ferrite pour câble, petit tube, identique à l'AFB mais en taille réduite"
+WE-SCC,WE,"Self de mode commun, fort courant et petites dimensions jusqu'à 4,75 A, pour alimentations"
+WE-SCFA,WE,"Contact à lamelles CMS (Doigt de contact), mise à la masse CEM. Version Automotive"
+WE-SD,WE,"Self de filtrage, self THT fort courant jusqu'à 15 A, pour le filtrage moteur"
+WE-SECF,WE,"Mise à la masse, doigt de contact CEM, différentes tailles et formes, faible impédance RF, placement automatisé"
+WE-SFA,WE,"Ferrite sur câble fendue pour câble plat, clip métallique ou plastique"
+WE-SFIA,WE,"Inductance automotive CMS fil plat, très fort courant (jusqu’à 50A)"
+WE-SHC,WE,"Blindage magnétique, capot de blindage CMS et THT, tailles standard, solution sur mesure possible, blindage sans soudure pour applications haute fréquence comme la 5G, l'IoT, le GNSS"
+WE-SI,WE,"Self de filtrage, similaire à la FI avec moins de pertes, self torique en poudre de fer, faible fréquence de découpage"
+WE-SL,WE,"Self de mode commun, self 4 lignes et version 2 lignes fort courant jusqu'à 2,7 A"
+WE-SL1,WE,"Self de mode commun, version profil bas"
+WE-SL2,WE,"Self de mode commun, large gamme d'inductance de 10 uH à 20 mH, bobinage bifilaire et sectionnel, atténuation en mode différentiel plus élevée"
+WE-SL3,WE,"Self de mode commun, profil bas, courants plus élevés, bobinage trifilaire disponible"
+WE-SL5,WE,"Self de mode commun, courants plus élevés jusqu'à 2,5 A, valeurs inductives élevées, variante fort courant jusqu'à 5 A"
+WE-SL5HC,WE,Self de mode commun DC/ data line version fort courant de la SL5
+WE-SLM,WE,"Self de mode commun, petite taille, technologie tore, impédances et atténuations plus élevées"
+WE-SLSP,WE,"Self de mode commun Data + DC SMT Extra low profile (2,5mm)"
+WE-SMGS,WE,"Joint CEM petite taille pour mise à la masse, brasage par refusion, utilisable comme doigt de contact"
+WE-SPC,WE,"Inductance de puissance, version plus haute de la WE-TPC, RDC plus faible et courant plus élevé, conception à faible tolérance"
+WE-SPE,WE,Transformatieur d'isolement pour lignes de communication pour les bus Single Port Ethernet
+WE-SPLIT-RING,WE,"Ferrite pour câble, ferrite en noyaux C sans fixation, fixation par surmoulage ou gaine thermorétractable"
+WE-SPXO,WE,"Oscillateur à quartz simple en boîtier, oscillateur CMS"
+WE-ST,WE,"Mise à la masse, tresse en nylon conducteur pour blinder les câbles, utilisée avec un clip métallique de mise à la terre"
+WE-STAR-BUENO,WE,"Ferrite à clipser, design innovant, grand tube, fixation facile, NiZn"
+WE-STAR-CLIP,WE,Fixation sur boitier pour ferrite à clipser
+WE-STAR-FIX,WE,"Ferrite à clipser, ancienne série, matériau NiZn"
+WE-STAR-FIX LFS,WE,"Ferrite à clipser, ancienne série, n'est plus promue, gammes de basses fréquences MnZn"
+WE-STAR-FLAT,WE,"Ferrite à clipser, pour câble nappe NiZn"
+WE-STAR-GAP,WE,"Ferrite à clipser, pour Hautes fréquences avec haute saturation grâce à son Air Gap"
+WE-STAR-KEY,WE,Clé d'ouvertue pour ferrites à clipser
+WE-STAR-RING,WE,"Ferrite à clipser, Trou de montage intégré pour les cables difficiles d'acces ou montage PCB"
+WE-STAR-TEC,WE,"Ferrite à clipser standard, NiZn"
+WE-STAR-TEC LFS,WE,"Ferrite à clipser Basse fréquence, MnZn"
+WE-STST,WE,"Transformateur LAN discret pour du SPE, très petite taille, process automatisé, 10/100/1G/10GBT, isolation 1,5 kV"
+WE-SUKW,WE,"Impédance élevée autour de 30 MHz, comparée à la CBF, adaptée aux émissions conduites haute fréquence, robuste aux courants d'appel 100 A@8 ms, ferrite pour PCB"
+WE-TCI,WE,"Inductance RF, tolérance serrée 2 %, inductance couche mince, tailles 0201-0402"
+WE-TDC,WE,"Inductance couplée, petite double self, version profil bas, variante HV avec isolation fonctionnelle 2 kV"
+WE-TDCHV,WE,"Inductance couplée blindée CMS, Haute tension bas profil"
+WE-TEFA,WE,Noyau de ferrite sur Câble Automotive matériau MgZn
+WE-TEMA,WE,Noyau de ferrite sur Câble Automotive matériau MnZn
+WE-TFC,WE,"Self de mode commun, bobinage deux chambres, petite taille, forte atténuation, types vertical et horizontal, 400 Vac"
+WE-TGF,WE,"Pad thermique en silicone, solution de comblement d'espace (gap filler) usage général, large gamme d'épaisseurs et de performances"
+WE-TGFG,WE,"Gestion thermique, diffuseur thermique graphite polyvalent sur âme mousse, pour transfert de chaleur vertical ou horizontal"
+WE-TGS,WE,"Gestion thermique, diffuseur thermique horizontal, répartit la chaleur uniformément sur une surface"
+WE-TI,WE,"Self de filtrage, valeur d'inductance élevée, version THT"
+WE-TIECO,WE,"Inductance bobinée à sorties radiales THT, version eco de la TI"
+WE-TIHV,WE,"Inductance bobinée THT radial leads, version Haute tension de la TI"
+WE-TINS,WE,"Gestion thermique, interface thermique fine, résiste à une forte pression de serrage, utilisée entre transistors THT et dissipateurs"
+WE-TIS,WE,"Version blindée de la TI, jusqu'à 14 A"
+WE-TMA,WE,Vis et écrous de montage pour dissipateurs
+WE-TMSB,WE,"Ferrite PCB compacte, boitiers 0201, 0402 et 0603"
+WE-TOF,WE,"Ferrite solide sur câble torique, matériau NiZn, avec ou sans boîtier"
+WE-TPB,WE,"Self de mode commun triphasée, tension 500 Vac, jusqu'à 24 A, matériaux MnZn et nanocristallin, jusqu'à 46 A"
+WE-TPBHV,WE,"Self de mode commun triphasée, tension 500 Vac, jusqu'à 24 A, matériaux MnZn et nanocristallin, variante HV jusqu'à 760 Vac et 46 A"
+WE-TPC,WE,Inductance de puissance blindée base ferrite profil plat
+WE-TS,WE,"Textile de blindage conducteur, tissu conducteur CEM"
+WE-TTT,WE,"Gestion thermique, ruban adhésif double face thermiquement conducteur"
+WE-TVS,WE,"Protection ESD, diode TVS, standard pour USB1, haute vitesse pour USB2, superspeed pour USB3, HDMI, boîtiers DFNxx SC SOTxx MSOPxx"
+WE-TVSP,WE,"Diode TVS de puissance, pour ligne d'alimentation et de données E/S"
+WE-UCF,WE,"Self de mode commun, fort courant jusqu'à 10 A et inductances élevées jusqu'à 100 mH, pour basses fréquences"
+WE-UKW,WE,"Ferrite 6 trous, similaire à la SUKW, version THT, configurable en mode commun et en mode différentiel"
+WE-VD,WE,"Protection contre les surtensions (foudre), varistance disque, conforme UL1449, version THT pour tensions plus élevées jusqu'à 680 V, tailles 5-20 mm, ligne d'alimentation secteur"
+WE-VE,WE,"Protection ESD, suppresseurs ESD simples, variantes ULC ultra faible capacité 0,2 pF et VEA réseau multiligne 4 en 1"
+WE-VEA,WE,"Protection ESD multiple, version ultra faible capacité"
+WE-VS,WE,"Protection contre les surtensions, varistance CMS, aide contre les ESD et les surtensions de type burst"
+WE-WAFB,WE,Ferrite THT historique
+WE-XHMA,WE,"Inductance de puissance blindée à fort courant, version Automotive de la XHMI"
+WE-XHMI,WE,"Inductance de puissance fort courant, inductance moulée à très fort courant, matériau de noyau composite, fil plat, faibles pertes"
+WE-XTAL,WE,"Quartz, versions CMS et THT, fréquence de 1,8 MHz à 50 MHz, variante quartz horloger 32,768 kHz en boîtier métal/céramique"
+WIOT-ECAI,WIOT,"Ordinateur monocarte (Single Board Computer), plateforme IoT Carte GRIN"
+WIRL-ACCE,WIRL,"Accessoires radio : base magnétique pour antennes SMA, antennes, accessoires de modules radio"
+WIRL-BTCL,WIRL,Module radio Bluetooth classique (Puck-I)
+WIRL-BTLE,WIRL,"Modules radio Bluetooth Low Energy / Bluetooth 5 (Proteus-I, Proteus-II)"
+WIRL-CLTI,WIRL,Module cellulaire LTE (Adrastea-I)
+WIRL-COMB,WIRL,"Modules radio combinés 2,4 GHz et WiFi-Bluetooth (Setebos-I, Stephano-I)"
+WIRL-EVAL,WIRL,"Cartes d'évaluation FeatherWing (MagI³C Power, pont série RS232/RS485)"
+WIRL-IND2,WIRL,"Modules radio 2,4 GHz avec antenne, versions industrielles spécifiques"
+WIRL-IND8,WIRL,"Modules radio 868 MHz, avec ou sans antenne, wM-Bus, versions industrielles"
+WIRL-IND9,WIRL,Module radio 915 MHz et clé USB RF 915 MHz
+WIRL-LORA,WIRL,Module LoRaWAN (Daphnis-I) et kit d'évaluation
+WIRL-NFW2,WIRL,"Modules radio sans firmware (Ophelia-I, Ophelia-III)"
+WIRL-NFW8,WIRL,Module radio 868 MHz sans firmware (Olis-e) et kit d'évaluation
+WIRL-PRO1,WIRL,Module radio 169 MHz (Titania) et clé USB sans fil 169 MHz avec connecteur SMA
+WIRL-PRO2,WIRL,"Module radio 2,4 GHz (Triton), avec ou sans antenne"
+WIRL-PRO4,WIRL,Module radio 434 MHz (Thadeus)
+WIRL-PRO8,WIRL,"Module radio 868 MHz, avec antenne puce ou sans antenne"
+WIRL-PRO9,WIRL,"Modules radio 915 MHz (Telesto-I faible consommation, Telesto-II FHSS)"
+WIRL-WIFS,WIRL,"Modules WiFi (Calypso, Cordelia-I) pour IoT"
+WIRL-WMB1,WIRL,Module radio wM-Bus 169 MHz (Mimas-I) et clé USB sans fil
+WIRL-WMB8,WIRL,Module radio wM-Bus 868 MHz (Metis-I) et clé USB sans fil
+WL-ICLED,WL,"LEDs RGB à contrôleur intégré, LED adressable"
+WL-OCDA,WL,Optocoupleur Darlington
+WL-OCHS,WL,Optocoupleur haute vitesse
+WL-OCPT,WL,Optocoupleur à phototransistor
+WL-OCTR,WL,Optocoupleur à triac
+WL-OSEN,WL,Capteur optique
+WL-S7DS,WL,"Afficheur 7 segments CMS, un digit"
+WL-SBCC,WL,"LED CMS bicolore, chip compact, deux couleurs dans un seul boîtier"
+WL-SBCD,WL,"LED CMS bicolore, chip, lentille diffusante"
+WL-SBCW,WL,"LED CMS bicolore, chip, lentille transparente (waterclear)"
+WL-SBRW,WL,"LED CMS bicolore, montage inversé (reverse mount, émission à travers le PCB), lentille transparente"
+WL-SBSW,WL,"LED CMS bicolore, vue de côté (side view, émission latérale), lentille transparente"
+WL-SBTW,WL,"LED CMS bicolore, vue de dessus (TOP LED), lentille transparente"
+WL-SDCB,WL,"Photodiode CMS chip, boîtier noir (filtre lumière du jour, sensible à l'infrarouge)"
+WL-SDSB,WL,"Photodiode CMS vue de côté, boîtier noir (filtre lumière du jour, sensible à l'infrarouge)"
+WL-SFCC,WL,"LED CMS full-color (RVB), chip compact"
+WL-SFCD,WL,"LED CMS full-color (RVB), chip, lentille diffusante"
+WL-SFCW,WL,"LED CMS full-color (RVB), chip, lentille transparente"
+WL-SFRW,WL,"LED CMS full-color (RVB), montage inversé (reverse mount), lentille transparente"
+WL-SFSW,WL,"LED CMS full-color (RVB), vue de côté (side view), lentille transparente"
+WL-SFTD,WL,"LED CMS full-color (RVB), vue de dessus (TOP LED), lentille diffusante"
+WL-SFTW,WL,"LED CMS full-color (RVB), vue de dessus (TOP LED), lentille transparente"
+WL-SICW,WL,"LED infrarouge CMS chip (dès 0402), lentille transparente, 850 / 940 nm"
+WL-SIMW,WL,"LED infrarouge CMS, boîtier céramique, lentille transparente"
+WL-SIQW,WL,"LED infrarouge CMS, boîtier QFN, lentille transparente"
+WL-SIRW,WL,"LED infrarouge CMS, montage inversé, lentille transparente en dôme"
+WL-SISW,WL,"LED infrarouge CMS vue de côté (side view, dès 0402), lentille transparente"
+WL-SITW,WL,"LED infrarouge CMS vue de dessus (TOP LED), lentille transparente"
+WL-SMCC,WL,"LED CMS monocolore, chip compact 0402, large choix de couleurs dont blanc"
+WL-SMCD,WL,"LED CMS monocolore, chip, lentille diffusante"
+WL-SMCW,WL,"LED CMS monocolore, chip 0603 à 1206, lentille transparente, versions dôme et Advance, angle 30° à 140°"
+WL-SMDC,WL,"LED CMS monocolore, boîtier céramique 3535, lentille transparente, flux lumineux élevé"
+WL-SMDC_HORTICULTURE,WL,"LED CMS céramique 3535 pour l'horticulture, longueurs d'onde adaptées à la croissance des plantes"
+WL-SMRD,WL,"LED CMS monocolore, montage inversé, lentille diffusante"
+WL-SMRW,WL,"LED CMS monocolore, montage inversé (reverse mount, émission à travers le PCB), lentille transparente"
+WL-SMSW,WL,"LED CMS monocolore, vue de côté (side view, émission latérale), lentille transparente"
+WL-SMTD,WL,"LED CMS monocolore, vue de dessus (TOP LED), lentille diffusante en dôme"
+WL-SMTW,WL,"LED CMS monocolore, vue de dessus (TOP LED PLCC 2214 / 3528), lentille transparente, angle 120°"
+WL-SMTW_HORTICULTURE,WL,"LED CMS TOP LED pour l'horticulture, longueurs d'onde adaptées à la croissance des plantes"
+WL-STCB,WL,"Phototransistor CMS chip vue de dessus, boîtier noir (filtre lumière du jour, pic 940 nm)"
+WL-STCW,WL,"Phototransistor CMS chip vue de dessus, transparent, sensible de 400 à 1100 nm"
+WL-STRB,WL,"Phototransistor CMS, montage inversé (1206 dôme), boîtier noir (pic 940 nm)"
+WL-STSB,WL,"Phototransistor CMS vue de côté, boîtier noir (filtre lumière du jour, pic 940 nm)"
+WL-STSW,WL,"Phototransistor CMS vue de côté, transparent, sensible de 400 à 1100 nm"
+WL-STTB,WL,"Phototransistor CMS PLCC vue de dessus, boîtier noir (filtre lumière du jour, pic 940 nm)"
+WL-STTW,WL,"Phototransistor CMS PLCC vue de dessus, transparent, sensible de 400 à 1100 nm"
+WL-SUMW,WL,"LED ultraviolet (UV) CMS, boîtier céramique, lentille transparente"
+WL-SUTW,WL,"LED ultraviolet (UV) CMS, vue de dessus (TOP LED), lentille transparente"
+WL-SWTC,WL,"LED blanche CMS vue de dessus, boîtier céramique, éclairage général"
+WL-SWTP,WL,"LED blanche CMS vue de dessus, boîtier PLCC, éclairage général"
+WL-T7DS,WL,"Afficheur 7 segments traversant (THT), un digit"
+WL-TDRB,WL,"Photodiode traversante (THT) ronde, boîtier noir (filtre lumière du jour, sensible à l'infrarouge)"
+WL-TDRW,WL,"Photodiode traversante (THT) ronde, boîtier transparent"
+WL-TIRC,WL,"LED infrarouge traversante (THT) ronde 3 / 5 mm, lentille teintée, 850 / 940 nm"
+WL-TIRW,WL,"LED infrarouge traversante (THT) ronde 3 / 5 mm, lentille transparente, 850 / 940 nm"
+WL-TMRC,WL,"LED traversante (THT) ronde monocolore, lentille colorée"
+WL-TMRW,WL,"LED traversante (THT) ronde monocolore, lentille transparente, haute intensité lumineuse"
+WL-TTRB,WL,"Phototransistor traversant (THT) rond 3 / 5 mm, boîtier noir (filtre lumière du jour, pic 940 nm)"
+WL-TTRW,WL,"Phototransistor traversant (THT) rond 3 / 5 mm, transparent (pic 850 nm)"
+WL-VCSL,WL,"Laser à cavité verticale émettant par la surface (VCSEL), émission infrarouge, faisceau étroit"
+WP-BUCF,WP,"Embout REDCUBE (bush) à contour circulaire, connexion de puissance haute intensité par vissage, version VN"
+WP-BUFU,WP,Embout REDCUBE (bush) plein
+WP-BUTR,WP,Embout REDCUBE (bush) 2 rangées
+WP-PFEFUA,WP,"Élément à insertion forcée (Press-Fit) ASP, filetage externe"
+WP-PFICFA,WP,"Élément à insertion forcée (Press-Fit) ASP, filetage interne, circonférentiel"
+WP-PFIFUA,WP,"Élément à insertion forcée (Press-Fit) ASP, filetage interne, plein"
+WP-PLUG,WP,"Plot de puissance press-fit avec verrouillage de la cosse par un isolant plastique monté sur ressort, pas besoin de visser, il suffit d'appuyer pour pluguer ou dépluguer la cosse, cosse à sertir sur le conducteur avec une pince hexagonale, courant 120 A, sections 4 à 16 mm², couleurs d'isolant rouge, noir et bleu"
+WP-RAFE,WP,"Élément REDCUBE 90° (coudé), 2 ou 3 rangées, plein, avec bord"
+WP-RAFU,WP,"Élément REDCUBE 90° (coudé), plein, 3 rangées"
+WP-RATR,WP,"Élément REDCUBE 90° (coudé), 2 rangées"
+WP-SHFU,WP,"Élément REDCUBE tige (shank), plein"
+WP-SMBU,WP,"Embout REDCUBE (bush) CMS, version ouverte ou fermée, connexion de puissance haute intensité"
+WP-SMRA,WP,Bloc REDCUBE 90° (coudé) CMS
+WP-SMRT,WP,"Embout REDCUBE (bush) CMS, version inversée (reverse)"
+WP-SMSH,WP,"Tige REDCUBE (shank) CMS, version à broche"
+WP-TGCF,WP,"Élément de masse REDCUBE (ground element), circonférentiel"
+WP-TGTR,WP,"Élément de masse REDCUBE (ground element), 2 rangées, version VN"
+WP-THRBU,WP,"Embout REDCUBE (bush) THR, version ouverte ou fermée"
+WP-THRSH,WP,"Tige REDCUBE (shank) THR, version BL"
+WP-TOOL,WP,"Outillage REDCUBE : matrice de support, base d'outil de presse (Press-Tool)"
+WP-TPSE,WP,"Élément de support REDCUBE, versions embout (bush) et tige (shank)"
+WPME-CDI2C,WPME,"Isolateur numérique capacitif I2C, isolation galvanique de bus"
+WPME-CDIP,WPME,Isolateur numérique capacitif avec alimentation intégrée
+WPME-CDIS,WPME,Isolateur numérique capacitif standard
+WPME-FDSM,WPME,Module régulateur abaisseur à tension fixe (step-down)
+WPME-FIMM,WPME,"Micromodule isolé à tension fixe, convertisseur DC/DC isolé"
+WPME-FIRM,WPME,"Module d'alimentation isolé à tension fixe, convertisseur DC/DC isolé"
+WPME-FISM,WPME,"Module isolé à tension fixe, versions CMS et SIP, convertisseur DC/DC isolé"
+WPME-LDHM,WPME,"Module abaisseur pour LED,step-down, driver de LED à courant constant"
+WPME-VDLM,WPME,"Module abaisseur à tension variable en boîtier LGA, régulateur step-down"
+WPME-VDMM,WPME,"Micromodule d'alimentation non isolé à tension variable, régulateur abaisseur de tension"
+WPME-VDRM,WPME,Module régulateur abaisseur à tension variable (step-down)
+WPME-VISM,WPME,"Module isolé à tension variable en boîtier SIP, convertisseur DC/DC isolé"
+WR-ADPT,WR,"Adaptateurs coaxiaux RF pour passer d'un type de connecteur à un autre (SMA, SMP, UMRF...), jack/plug, connecteur coaxial"
+WR-BNC,WR,"Connecteur coaxial BNC à verrouillage à baïonnette, jack THT pour PCB droit ou coudé, connecteur câble droit, connecteur coaxial"
+WR-BTB,WR,"Connecteur carte-à-carte type mezzanine, très compact, petits pas 0,4, 0,5, 0,8 et 1 mm, jusqu'à 100 pins, plusieurs hauteurs pour différentes distances intercartes, transmission de données jusqu'à plusieurs Gbit/s, équivalent Molex Mezzanine / TE FH Series, connecteur carte-à-carte"
+WR-CAB,WR,"Câble nappe plat pour connecteurs IDC, pas 1,27, 1,00 et 0,635 mm, utilisé avec WR-BHD, WR-MM et REDFIT IDC SKEDD, connecteur carte-à-fil"
+WR-CIRC,WR,"Adapté aux environnements industriels et difficiles (lignes de production, conditionnement, capteurs), codage A et D, 4, 5 ou 8 pôles, intensité nominale 5 A (4 et 5 pôles) ou 2 A (8 pôles), tension nominale 250 V (4 pôles), 60 V (5 pôles), 30 V (8 pôles), droits ou coudés, capots plastiques ou métalliques, embase panneau pour PCB (THT), fils à souder ou pré-câblés 500 mm, trous de panneau M12, M16 et PG9, connecteurs à câble à visser ou à souder, cordons surmoulés de 2 m, IP67 ou IP68"
+WR-COM,WR,"Connecteurs de communication I/O standard : HDMI type A (cordons et embases, CMS), IEEE 1394 FireWire THT, Mini-DIN, USB 2.0 / 3.0 / 3.1, connecteur I/O"
+WR-CRD,WR,"Connecteurs pour cartes SD (Micro SD, SD, SD4.0), SIM (Nano, Micro, Mini SIM) et CF (Compact Flash), ouverture à levier, push-pull ou push-push pour SD et SIM, options de détection de carte, CMS"
+WR-CXASY,WR,"Cordons coaxiaux RF pré-assemblés, droit, coudé ou traversée de cloison (bulkhead), assemblage de câble coaxial"
+WR-DCPJ,WR,"Connecteur d'alimentation DC, 5000 cycles de connexion, plusieurs diamètres standard (selon les fiches), CMS ou THT, droit ou coudé, blindé ou non"
+WR-DSUB,WR,"Connecteur SUB-D, ancien mais toujours très utilisé dans l'industrie pour sa robustesse, VGA et bus industriels RS232, RS485, bonne tenue mécanique grâce aux vis, côté PCB droit ou coudé THT avec ou sans vis, standard ou HD (3 rangées), côté fil IDC (nappe), à souder ou à sertir, accessoires capots, vis, boîtiers"
+WR-FAST,WR,"Connecteur à contacts plats type cosse faston, très utilisé dans l'électroménager, économique, pas 5,08 et 7,62 mm, simple couteau (6,3 mm) ou double couteau (2,8 - 6,3 mm), Glow Wire, THT, droit ou coudé, courant jusqu'à 16 A, compatible avec les cosses faston standard (côté câble non fourni), connecteur carte-à-fil"
+WR-FFC,WR,"Nappes WR-FFC disponibles en 4 longueurs standard au pas de 1mm et 0,5mm. Version accordéon pour adaptation de la longueur."
+WR-FPC,WR,"Connecteurs FPC dédiés au raccordement d'écrans d'affichage, 2 technologies : ZIF (zéro force d'insertion, actuateur à tiroir ou à levier, contact top ou bottom, back locking) et LIF (faible force d'insertion, rétention par la pression des contacts), CMS, pas 0,5 et 1 mm, nappes WR-FFC disponibles en plusieurs longueurs"
+WR-FSH,WR,"Porte-fusibles pour fusibles 5x20 mm, conformes à la norme IEC 60127-6, Glow Wire, THT, CMS, THR ou en panneau, classes de protection I et II, capots de protection"
+WR-HDMI,WR,"Connecteurs HDMI 1.4 et 2.1 type A, C (Mini) et D (Micro)"
+WR-LECO,WR,Connecteurs carte à fils/ carte à carte pour LEDs
+WR-MCX,WR,"MCX selon IEC 61169-36, compact et facilement encliquetable, 50 Ohms, fréquence jusqu'à 6 GHz, CMS et THT, connecteur coaxial"
+WR-MJ,WR,"Modular jacks 8P8C (RJ45) pour l'Ethernet, 4P4C (RJ9), 6P4C (RJ11), 6P6C, 6P2C pour les standards téléphoniques, THT, THR ou CMS, avec ou sans LEDs, 8P8C en CAT 3, 5, 5e, 6, 6A toutes compatibles PoE, droits, coudés, 45° et 47,5°, standard ou low profile, avec ou sans blindage"
+WR-MMCX,WR,"MMCX selon IEC 61169-36, petit frère du MCX, très compact et facilement encliquetable, 50 Ohms, fréquence jusqu'à 6 GHz, CMS et THT, connecteur coaxial"
+WR-MPC3,WR,"Micro Power Connector au pas de 3 mm (petit frère du MPC4), carte-à-fil, courant jusqu'à 5 A, THT ou CMS, droit ou coudé, simple ou double rangée, leviers de verrouillage actif, versions Glow Wire et fil-à-fil, outils de sertissage et fils pré-sertis 150 et 300 mm, équivalent Molex Micro-Fit"
+WR-MPC4,WR,"Mini Power Connector au pas de 4,2 mm, carte-à-fil, isolation entre chaque pin permettant des tensions plus élevées jusqu'à 600 V, courant jusqu'à 9 A, THT, droit ou coudé, simple ou double rangée, leviers de verrouillage actif, versions Glow Wire et fil-à-fil, outils de sertissage et fils pré-sertis 150 et 300 mm, équivalent Molex Mini-Fit Jr"
+WR-MPC5,WR,"Mega Power Connector au pas de 5,70 mm, connecteur de puissance carte-à-fil"
+WR-NPC2,WR,"Connecteur de puissance carte-à-fil Nano power connector au pas de 2,5mm"
+WR-NTYPE,WR,"Type N selon MIL-STD-348, design robuste, le plus gros de la gamme coax, plug moleté pour verrouillage manuel en vissant, 50 Ohms, fréquence jusqu'à 11 GHz, IP67 au niveau du panneau, 2 méplats anti-rotation au niveau du panneau, THT, connecteur coaxial"
+WR-PHD,WR,"Barrette mâle et femelle (pin header / socket header), connecteur très standard, pas 2,54 (HE13), 2 et 1,27 mm, simple et double rangée, THT ou CMS, droit ou coudé, versions bottom entry et board stacker, cavaliers (jumpers) disponibles, connecteur carte-à-carte"
+WR-RAST5,WR,"Connecteur détrompable orienté White Goods au pas de 2,5mm et 5mm"
+WR-RPSMA,WR,"RP-SMA selon MIL-STD-348, identique au SMA mais à polarité inversée (jack mâle, plug femelle), verrouillage en vissant (clé dynamométrique), 50 Ohms, fréquence jusqu'à 18 GHz, CMS et THT, IP67 possible pour les passe-cloisons, connecteur coaxial"
+WR-SMA,WR,"SMA selon MIL-STD-348, allie robustesse et haute fréquence, verrouillage en vissant (clé dynamométrique), 50 Ohms, fréquence jusqu'à 18 GHz, CMS, THT et THR, IP67 possible pour les passe-cloisons, connecteur coaxial"
+WR-SMB,WR,"SMB selon MIL-STD-348, compact et facilement encliquetable, 50 Ohms, fréquence jusqu'à 4 GHz, CMS et THT, connecteur coaxial"
+WR-SMP,WR,"SMP selon MIL-STD-348, allie compacité et haute fréquence, 50 Ohms, fréquence jusqu'à 18 GHz, CMS, THT et THR, idéal pour le carte-à-carte, rétentions Smooth Bore et Limited Detent, encliquetable, connecteur coaxial"
+WR-TBL,WR,"Borniers à visser (à lamelle, à cage remontante ou à ressort), enfichables , concurrents type Phoenix Contact (vert), Weidmüller (orange), Wago"
+WR-TNC,WR,"Connecteur coaxial TNC à verrouillage fileté, jack THT pour PCB droit ou coudé, connecteur câble droit, connecteur coaxial"
+WR-TOOL,WR,"Outillage pour connecteurs : adaptateurs d'outil de montage , têtes de sertissage, positionneurs, applicateurs, presse IDC, pinces etc..."
+WR-TOOLRF,WR,"Outillage pour connecteurs coaxiaux RF : poignée et tête de sertissage coax, outil d'extraction pour SMP"
+WR-UMRF,WR,"Équivalent et compatible U.FL (marque déposée Hirose), le plus compact et le plus économique de la gamme coax, 50 Ohms, fréquence jusqu'à 6 GHz, CMS, cordons UMRF-UMRF ou UMRF-SMA de 50 à 1000 mm, outil de préhension, connecteur coaxial"
+WR-USB,WR,"Connecteurs USB type A, B, Mini et Micro B, AB et Type C, versions 2.0, 3.0 et 3.1, USB-C Power Delivery jusqu'à 240 W (5 A - 48 V), réversible, universel, obligatoire pour les chargeurs dans l'UE à partir de 2024, 3.1 hybride CMS/THR et 2.0 full CMS, 10 000 cycles de connexion"
+WR-WTB,WR,"Connecteur carte-à-fil pour conducteurs unifilaires AWG 32 (0,03 mm²) à AWG 18 (0,82 mm²), pas de 0,8 à 3,96 mm, CMS ou THT, droit ou coudé, courant jusqu'à 7 A, tension jusqu'à 250 V, équivalent JST ou Molex, outils de sertissage manuels ou automatiques, fils pré-sertis en longueur 150 et 300 mm"
+WRIS-KSKE,WRIS,"Résistance couche épaisse, mesure de courant standard, économique"
+WRIS-KWKB,WRIS,"Résistance couche épaisse, terminaison large, forte puissance"
+WRIS-KWKH,WRIS,"Résistance couche épaisse, terminaison large, mesure de courant forte puissance"
+WRIS-PSMB,WRIS,"Résistance à plaque métallique, mesure de courant améliorée, précision et puissance plus élevées"
+WRIS-PSMC,WRIS,"Résistance à plaque métallique, mesure de courant forte puissance"
+WRIS-RSKS,WRIS,"Résistance couche épaisse anti-sulfure, usage général"
+WS-DESU,WS,"Interrupteur détecteur CMS, actionnement latéral (side push), 5,7 x 4,0 mm"
+WS-DESV,WS,"Interrupteur détecteur CMS, actionnement vertical, compact 4,7 x 3,8 mm"
+WS-DISV,WS,"Commutateur DIP CMS, pas 1,27 mm (version compacte) ou 2,54 mm"
+WS-DITU,WS,"Commutateur DIP traversant (THT), montage angle droit"
+WS-DITV,WS,"Commutateur DIP traversant (THT), pas 2,54 mm, actionneur plat ou surélevé"
+WS-ENTV,WS,"Codeur rotatif incrémental (encodeur), axe métal ou plastique"
+WS-MITV,WS,"Micro-interrupteur traversant (THT), poussoir, levier ou levier à galet, 12,8 x 5,8 / 19,8 x 6,4 mm"
+WS-PBSU,WS,"Bouton-poussoir CMS, capuchons disponibles"
+WS-PBTL,WS,"Bouton-poussoir lumineux (LED intégrée), traversant (THT)"
+WS-PBTU,WS,"Bouton-poussoir traversant (THT), montage angle droit"
+WS-PBTV,WS,"Bouton-poussoir traversant (THT), actionnement vertical"
+WS-ROSV,WS,"Commutateur rotatif codé CMS, version étanche / lavable"
+WS-ROTU,WS,"Commutateur rotatif codé traversant (THT), montage angle droit, version lavable"
+WS-ROTV,WS,"Commutateur rotatif codé traversant (THT), vertical, étanche IP67"
+WS-RPTL,WS,"Commutateur rotatif + bouton-poussoir lumineux (LED), traversant (THT), 20 x 20 mm"
+WS-RSTV,WS,"Interrupteur à bascule (rocker) pour découpe de panneau, cosses faston, versions IP65 et lumineuse"
+WS-SLSU,WS,"Mini interrupteur à glissière CMS, actionnement latéral (side push)"
+WS-SLSV,WS,"Mini interrupteur à glissière CMS, actionnement vertical"
+WS-SLTU,WS,"Mini interrupteur à glissière traversant (THT), montage angle droit"
+WS-SLTV,WS,"Mini interrupteur à glissière traversant (THT), vertical"
+WS-TASL,WS,"Bouton tactile lumineux (LED intégrée), CMS"
+WS-TASU,WS,"Bouton tactile CMS / J-Bend, actionnement latéral"
+WS-TASV,WS,"Bouton tactile CMS / J-Bend, actionnement vertical, version lavable disponible"
+WS-TATL,WS,"Bouton tactile lumineux (LED intégrée), traversant (THT), 12 x 12 mm"
+WS-TATU,WS,"Bouton tactile traversant (THT), montage angle droit (6 x 6 mm)"
+WS-TATV,WS,"Bouton tactile traversant (THT), vertical, version lavable disponible"
+WS-TOTV,WS,"Interrupteur à levier (toggle) pour découpe de panneau Ø 6,35 / 12 mm, actionnement vertical ou angle droit"
+WSEN-ACCE,WSEN,"Accessoires pour capteurs : capuchon filtre, kit d'adaptateurs de pression avec matériel de montage"
+WSEN-EVAL,WSEN,Cartes d'évaluation pour capteurs
+WSEN-HIDS,WSEN,Capteur d'humidité relative de 0 à 100 % HR
+WSEN-ISDS,WSEN,Capteur inertiel IMU 6 axes (accéléromètre et gyroscope)
+WSEN-ITDS,WSEN,"Accéléromètre 3 axes, plages ±2 / ±4 / ±8 / ±16 g"
+WSEN-PADS,WSEN,"Capteur de pression absolue, 26 à 126 kPa"
+WSEN-PDMS,WSEN,"Capteur de pression différentielle, ±1,0 kPa et ±10,0 kPa, alimentation 3 à 5,5 V Version moderne"
+WSEN-PDUS,WSEN,"Capteur de pression différentielle, ±0,1 kPa et ±1,0 kPa"
+WSEN-RCDS,WSEN,Capteur de détection de courant résiduel pour bornes de recharges automobiles
+WSEN-TIDS,WSEN,"Capteur de température, de -40 à 125 °C"

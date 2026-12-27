@@ -1,0 +1,23 @@
+# Noms imprimes sur les cartes, quand ils different de la serie catalogue.
+#
+# Le catalogue des 486 series vit maintenant dans series_wurth.csv. Ce
+# fichier-ci ne porte plus que les ECARTS : ce qu'on lit reellement sur
+# une carte face a la serie correspondante. L'OCR apparie contre les
+# series ET ces alias, et affiche toujours la serie.
+#
+# Format : nom imprime = serie catalogue
+# Les lignes sans "=" sont des noms imprimes identiques a leur serie,
+# gardees seulement pour memoire ; elles sont ignorees.
+#
+# Completer au fur et a mesure des cartes rencontrees. La ponctuation et
+# la casse n'ont pas besoin d'alias : "WE-CMB-NiZn" trouve "WE-CMBNiZn"
+# tout seul.
+
+# --- releves le 18/12 sur les cartes en main ---
+MagI3C-FDSM  = WPME-FDSM     # nom commercial MagI3C ; le catalogue dit WPME
+WE-FDSM      = WPME-FDSM     # ce qui est reellement imprime sur la carte
+MLCC         = WCAP-CSGP     # la carte porte le type, pas la serie
+WR-CIRCM     = WR-CIRC       # M pour M12
+WR-CIRCM12   = WR-CIRC
+WR-DC        = WR-DCPJ
+WR-COM USB2A = WR-COM        # la carte precise le connecteur porte

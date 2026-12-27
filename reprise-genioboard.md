@@ -403,6 +403,25 @@ WebKit 6.0.
 
 ---
 
+## 6 bis. Le trieur de composants (27/12)
+
+Copié depuis `main` (`7f4a0f6`) à la demande de Quentin, fichier par fichier,
+sans fusion. Aucun fichier de la démo du bras n'est modifié.
+**Pas encore essayé sur la carte.**
+
+- `trieur_*.py`, `series_wurth.csv`, `cartes_wurth.txt` : identiques à `main`.
+- `genio_trieur.py` : fenêtre avec choix de la caméra et de l'affichage.
+- `installer_trieur_genio.sh` : Tesseract, `~/trieur_env` (à part, pour ne
+  rien changer à `hand_env`), icône **Trieur de composants**. `--retirer`
+  enlève tout.
+- À copier depuis l'UNO Q, hors dépôt : `~/trieur.onnx`,
+  `~/config_trieur.json`, `~/dataset_trieur/_seuils.json`.
+- Journal : `~/trieur_genio.log`.
+- La cadence restera plafonnée à environ 4,2 images/s : c'est la caméra en
+  2048 × 1536, pas le calcul.
+
+---
+
 ## 7. Méthode — elle a été payée cher
 
 **Tout diagnostic raisonné de ce projet s'est révélé faux.** Cinq pour une

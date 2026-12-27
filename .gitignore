@@ -18,6 +18,10 @@
 !installer_bureau_genio.sh
 !genio_lanceur.py
 !genio_vue.py
+!trieur_*.py
+!genio_trieur.py
+!installer_trieur_genio.sh
+!cartes_wurth.txt
 !mise_au_point.py
 !damier_calibration.pdf
 !damier_ecran.png
@@ -31,4 +35,5 @@ __pycache__/
 *.bak
 *.jpg
 *.csv
+!series_wurth.csv
 bras_molettes.json
