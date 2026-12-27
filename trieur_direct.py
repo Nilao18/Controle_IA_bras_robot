@@ -46,6 +46,7 @@ import cv2
 import numpy as np
 
 import trieur_segmentation as seg
+from trieur_auto import Auto
 from trieur_camera import (FOCUS_SERVICE, Flux, bornes_controle,
                            hautes_lumieres, lire_controle, ouvrir,
                            poser_focus, regler_exposition, trouver_device,
@@ -311,6 +312,7 @@ _demande_fond = [False]
 _arret = [False]
 _dernier_clic = [""]
 _survol = [None]
+_auto = [False]          # reglage automatique en marche
 # Series dont l'etat d'affichage est INVERSE par rapport au defaut. Le
 # defaut depend du type : une carte porte peu de choses et sa description
 # a la place de s'etaler, un composant physique est pose au milieu du
@@ -353,6 +355,15 @@ class Camera:
         gain = lire_controle(self.device, "gain")
         return (pose if pose is not None else 0,
                 gain if gain is not None else 0)
+
+    def fixer(self, pose=None, gain=None):
+        voulu = {}
+        if pose is not None:
+            voulu["exposure_time_absolute"] = int(pose)
+        if gain is not None:
+            voulu["gain"] = int(gain)
+        v4l2(self.device, **voulu)
+        return self.lire()
 
     def ajuster(self, quoi, sens):
         pose, gain = self.lire()
@@ -573,6 +584,8 @@ def dessiner_boutons(out):
         x += l + marge
 
     poser("FOND", "fond", large=True, couleur=(90, 150, 40))
+    poser("AUTO", "auto", large=True,
+          couleur=(60, 170, 60) if _auto[0] else (70, 70, 70))
     for libelle_, quoi in (("pose", "pose"), ("gain", "gain"),
                            ("lum", "lum"), ("coul", "coul")):
         cv2.putText(out, libelle_, (x, marge + h - 6),
@@ -745,6 +758,8 @@ def annoter(img, resultats, ms_seg, ms_ia, etat, reserve_haut=0):
                   else "   %d ecartee(s) sur une carte" % _reglages["masquees"],
                   ms_seg, ms_ia, seg.SEUIL_L, seg.SEUIL_AB,
                   _reglages["pose"], _reglages["gain"], _reglages["brules"]))
+    if _auto[0]:
+        bandeau += "   AUTO"
     if _reglages.get("cadence"):
         bandeau += "   %.1f img/s" % _reglages["cadence"]
     H = out.shape[0]
@@ -774,12 +789,14 @@ button{padding:7px 12px;font-size:15px;border:0;border-radius:5px;
 background:#333;color:#eee;cursor:pointer}
 button:hover{background:#444}
 #b{background:#2b7;color:#000;font-weight:bold}
+#a.actif{background:#3a3;color:#fff;font-weight:bold}
 #q{background:#a33;color:#fff;font-weight:bold;margin-left:14px}
 .t{font-size:13px;color:#9ad;margin:0 3px 0 9px}
 #e{font-size:13px;color:#fc6;margin-left:auto}
 </style></head><body>
 <div id='barre'>
 <button id='b' onclick="go('/fond')">FOND (plateau vide)</button>
+<button id='a' onclick="go('/auto')">AUTO</button>
 <span class='t'>pose</span>
 <button onclick="go('/reglage?quoi=pose&sens=-1')">&minus;</button>
 <button onclick="go('/reglage?quoi=pose&sens=1')">+</button>
@@ -800,6 +817,11 @@ QUITTER</button>
 const v=document.getElementById('v'),e=document.getElementById('e');
 function go(u){fetch(u).then(r=>r.text()).then(t=>{e.textContent=t;});}
 function t(){v.src='/image?'+Date.now();}
+// L'etat vient du trieur : AUTO se coupe aussi quand on touche un + ou un -,
+// ici ou sur l'ecran de la carte.
+setInterval(()=>fetch('/auto?lire=1').then(r=>r.text()).then(t=>{
+ document.getElementById('a').className=(t==='1')?'actif':'';})
+ .catch(()=>{}),1000);
 // Taille gardee ici : pendant qu'une image se recharge, c'est-a-dire presque
 // tout le temps, naturalWidth vaut 0.
 let L=0,H=0;
@@ -818,7 +840,8 @@ document.addEventListener('keydown',ev=>{
  if(ev.key==='ArrowDown')go('/reglage?quoi=pose&sens=-1');
  if(ev.key==='ArrowRight')go('/reglage?quoi=gain&sens=1');
  if(ev.key==='ArrowLeft')go('/reglage?quoi=gain&sens=-1');
- if(ev.key==='f')go('/fond');});
+ if(ev.key==='f')go('/fond');
+ if(ev.key==='a')go('/auto');});
 </script></body></html>"""
 
 
@@ -881,6 +904,11 @@ class Page(BaseHTTPRequestHandler):
             # fils qui ecrivent les memes controles V4L2 se marchent dessus.
             _commandes.append((quoi, 1 if sens > 0 else -1))
             return self._texte("%s %s" % (quoi, "+" if sens > 0 else "-"))
+        if self.path.startswith("/auto"):
+            if "lire" in self.path:
+                return self._texte("1" if _auto[0] else "0")
+            _commandes.append(("auto", 1))
+            return self._texte("auto : " + ("coupe" if _auto[0] else "en marche"))
         if self.path.startswith("/clic"):
             from urllib.parse import parse_qs, urlparse
             q = parse_qs(urlparse(self.path).query)
@@ -1004,6 +1032,8 @@ def souris(evenement, x, y, drapeaux, param):
         _demande_fond[0] = True
     elif action == "quitter":
         _arret[0] = True
+    elif action == "auto":
+        _commandes.append(("auto", 1))
     elif action:
         _commandes.append((action[:-1], 1 if action.endswith("+") else -1))
 
@@ -1044,6 +1074,8 @@ def traiter_touche(touche):
         return True
     if touche == ord("f"):
         _demande_fond[0] = True
+    elif touche == ord("a"):
+        _commandes.append(("auto", 1))
     elif chr(touche) in TOUCHES:
         _commandes.append(TOUCHES[chr(touche)])
     return False
@@ -1070,6 +1102,17 @@ def consigne_en_grand(vue, texte, sous_texte):
             l = W - 40
         cv2.putText(vue, t, ((W - l) // 2, y), cv2.FONT_HERSHEY_SIMPLEX,
                     ech, BLANC, ep, cv2.LINE_AA)
+
+
+def bandeau_alerte(vue, texte):
+    """Une consigne en travers du bas de l'image, sans masquer le plateau."""
+    H, W = vue.shape[:2]
+    y1 = H - 64
+    y0 = y1 - 74
+    cv2.rectangle(vue, (0, y0), (W, y1), (0, 110, 220), -1)
+    l = cv2.getTextSize(texte, cv2.FONT_HERSHEY_SIMPLEX, 1.7, 4)[0][0]
+    cv2.putText(vue, texte, ((W - l) // 2, y1 - 20),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.7, BLANC, 4, cv2.LINE_AA)
 
 
 def poser_seuils(flux, fond, n=6, marge=1.5):
@@ -1207,6 +1250,7 @@ def main():
         print("   q ou Echap : quitter      f : reprendre le fond")
         print("   + / -      : pose         g / b : gain")
         print("   l / m      : seuil lum    c / v : seuil couleur")
+        print("   a          : reglage automatique, en marche ou coupe")
         print("   clic dans un cadre : montrer ou cacher sa description")
     print()
     print("DEGAGE LE PLATEAU : le fond est pris dans %.0f secondes."
@@ -1241,6 +1285,7 @@ def main():
 
     hauteur_barre = [0]
     memoire = Memoire(clf)
+    reglage_auto = Auto(camera.bornes_pose, camera.bornes_gain)
     deja_vue, deja_montre = None, None
     instants = []                   # dates des dernieres images traitees
     fond = None
@@ -1248,6 +1293,22 @@ def main():
         while not _arret[0]:
             if fond is None or _demande_fond[0]:
                 _demande_fond[0] = False
+                if _auto[0]:
+                    # Le plateau est vide : c'est le moment de regler la
+                    # lumiere, avant de le photographier.
+                    reglage_auto.raz()
+                    _etat[0] = "auto : reglage de la lumiere"
+                    for _ in range(20):
+                        ok, img = flux.attendre(3, delai=1.5)
+                        if not ok or _arret[0]:
+                            break
+                        voulu = reglage_auto.avant_fond(
+                            img, _reglages["pose"], _reglages["gain"],
+                            time.time())
+                        if not voulu:
+                            break
+                        _reglages["pose"], _reglages["gain"] = camera.fixer(
+                            voulu.get("pose"), voulu.get("gain"))
                 ok, img = flux.attendre(4)
                 if not ok:
                     time.sleep(0.1)
@@ -1264,6 +1325,15 @@ def main():
             regle = None
             while _commandes:
                 quoi, sens = _commandes.pop(0)
+                if quoi == "auto":
+                    _auto[0] = not _auto[0]
+                    reglage_auto.raz()
+                    _etat[0] = ("reglage automatique en marche" if _auto[0]
+                                else "reglage manuel")
+                    regle = "auto " + ("marche" if _auto[0] else "coupe")
+                    continue
+                # Toucher un reglage a la main, c'est vouloir le garder.
+                _auto[0] = False
                 if quoi == "lum":
                     seg.SEUIL_L = int(max(4, min(200, seg.SEUIL_L + 4 * sens)))
                     _etat[0] = "seuil lum %d" % seg.SEUIL_L
@@ -1285,7 +1355,7 @@ def main():
             # travail sur une image deja traitee ne change rien au resultat :
             # on ne redessine que si l'affichage a change (bouton survole,
             # description ouverte, carte lue).
-            montre = (_etat[0], _dernier_clic[0], _survol[0], sorted(_bascule),
+            montre = (_auto[0], _etat[0], _dernier_clic[0], _survol[0], sorted(_bascule),
                       [e[1] for e in lecteur.memoire], seg.SEUIL_L,
                       seg.SEUIL_AB, id(fond))
             if numero_img == deja_vue and montre == deja_montre:
@@ -1376,6 +1446,23 @@ def main():
                         lecteur.alias.get(serie, serie))
                 resultats.append((boite, titre, couleur, detail, texte))
 
+            alerte = None
+            if _auto[0]:
+                voulu = reglage_auto.pas(img, fond, [q.boite for q in toutes],
+                                         _reglages["pose"], _reglages["gain"],
+                                         time.time())
+                alerte = reglage_auto.alerte()
+                if "lum" in voulu:
+                    seg.SEUIL_L, seg.SEUIL_AB = voulu["lum"], voulu["coul"]
+                if "pose" in voulu or "gain" in voulu:
+                    _reglages["pose"], _reglages["gain"] = camera.fixer(
+                        voulu.get("pose"), voulu.get("gain"))
+                    flux.attendre(3, delai=1.5)
+                if voulu:
+                    _etat[0] = "auto : " + ", ".join(
+                        "%s %d" % kv for kv in voulu.items())
+                    noter_reglages(img, "auto " + "+".join(voulu))
+
             for q, proba in zip(trouvees, probas):
                 x, y, l, h = q.boite
                 grand_mm = max(l, h) * clf.mm_par_px
@@ -1422,6 +1509,8 @@ def main():
 
             vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0],
                           reserve_haut=hauteur_barre[0])
+            if alerte:
+                bandeau_alerte(vue, alerte)
             publier(vue)
 
             if args.hdmi:
