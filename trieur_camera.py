@@ -337,6 +337,98 @@ def balayer_focus(cap, device, pas=12, mini=None):
     return meilleur[0]
 
 
+# Image de depart du trieur en service. La cible et le partage entre pose et
+# gain sont ceux que Quentin a retenus a la main le 27/12, sous une bonne
+# lumiere : pose 3000 a 4050, gain 20 a 24, plateau a B 111-115, V 166-174,
+# R 122-136, soit une luminance de 146 a 156.
+PLATEAU_CIBLE = 150.0
+PLATEAU_TOLERANCE = 5.0
+POSE_CONFORT = 4000
+DEPART = 1.31           # pose 4000, gain 20
+
+
+def _cran(u, pose, gain):
+    """Un seul curseur, du plus sombre au plus clair, pour pose et gain.
+
+    0 a 1 : la pose monte jusqu'a POSE_CONFORT, gain nul. 1 a 2 : le gain
+    prend le relais. 2 a 3 : la pose va jusqu'a sa butee, en dernier recours.
+    La clarte ne faisant que croitre avec u, une recherche suffit.
+    """
+    p0, p1 = pose
+    pc = max(p0, min(p1, POSE_CONFORT))
+    g0, g1 = gain
+    if u <= 1.0:
+        return int(round(p0 * (pc / float(p0)) ** max(0.0, u))), g0
+    if u <= 2.0:
+        return pc, int(round(g0 + (g1 - g0) * (u - 1.0)))
+    return int(round(pc * (p1 / float(pc)) ** min(1.0, u - 2.0))), g1
+
+
+def exposer_plateau(cap, device, essais=10, bavard=True):
+    """Regle pose et gain une fois, au lancement, puis n'y touche plus.
+
+    `regler_exposition` visait un 99e centile de 235, juste pour l'ancien
+    plateau blanc. Sur du vert, elle partait trop clair et finissait pose et
+    gain au maximum : il fallait la corriger a la main a chaque lancement.
+    Elle reste celle de la collecte, dont elle a fait les images.
+
+    La mediane de l'image donne le plateau, meme si des pieces y trainent.
+    """
+    pose = bornes_controle(device, "exposure_time_absolute") or (100, 10000)
+    gain = bornes_controle(device, "gain") or (0, 0)
+    pose = (max(1, pose[0]), pose[1])
+    v4l2(device, auto_exposure=1, brightness=0, backlight_compensation=0)
+
+    bas, haut = None, None              # (u, luminance) encadrant la cible
+    u, meilleur = DEPART, None
+    for _ in range(essais):
+        p, g = _cran(u, pose, gain)
+        v4l2(device, exposure_time_absolute=p, gain=g)
+        vider(cap, 4)
+        ok, img = cap.read()
+        if not ok:
+            continue
+        gris = cv2.cvtColor(img[::8, ::8], cv2.COLOR_BGR2GRAY)
+        n = float(np.median(gris))
+        if meilleur is None or abs(n - PLATEAU_CIBLE) < abs(meilleur[1]
+                                                           - PLATEAU_CIBLE):
+            meilleur = (u, n)
+        if abs(n - PLATEAU_CIBLE) <= PLATEAU_TOLERANCE:
+            break
+        if n < PLATEAU_CIBLE:
+            bas = (u, n)
+            if u >= 3.0:
+                break
+        else:
+            haut = (u, n)
+            if u <= 0.0:
+                break
+        if bas and haut:
+            # Entre les deux, sans jamais coller a un bord : une image
+            # saturee fausse l'interpolation.
+            f = (PLATEAU_CIBLE - bas[1]) / max(1.0, haut[1] - bas[1])
+            u = bas[0] + (haut[0] - bas[0]) * min(0.8, max(0.2, f))
+        else:
+            u = min(3.0, u + 0.5) if bas else max(0.0, u - 0.5)
+
+    if meilleur is None:
+        print("exposition : aucune image recue")
+        return
+    u, n = meilleur
+    p, g = _cran(u, pose, gain)
+    v4l2(device, exposure_time_absolute=p, gain=g)
+    vider(cap, 4)
+    if bavard:
+        print("exposition : pose %d, gain %d -> plateau a %.0f (vise %.0f)"
+              % (p, g, n, PLATEAU_CIBLE))
+        if n < PLATEAU_CIBLE * 0.85:
+            print("  PAS ASSEZ DE LUMIERE, camera a fond : ajoute une lampe,")
+            print("  puis relance. Sous ce niveau, des borniers etaient pris")
+            print("  pour des LED.")
+        elif n > PLATEAU_CIBLE * 1.15:
+            print("  TROP DE LUMIERE : eloigne ou adoucis la lampe.")
+
+
 def poser_focus(cap, device, focus=FOCUS_SERVICE, bavard=True):
     """Pose la mise au point de service, et dit celle qu'elle remplace.
 

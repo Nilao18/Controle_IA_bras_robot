@@ -48,8 +48,8 @@ import numpy as np
 import trieur_segmentation as seg
 from trieur_auto import Auto
 from trieur_camera import (FOCUS_SERVICE, Flux, bornes_controle,
-                           hautes_lumieres, lire_controle, ouvrir,
-                           poser_focus, regler_exposition, trouver_device,
+                           exposer_plateau, hautes_lumieres, lire_controle,
+                           ouvrir, poser_focus, trouver_device,
                            v4l2)
 
 try:
@@ -1217,7 +1217,7 @@ def main():
     cap, obtenue = ouvrir(device, *DEFINITION)
     print("Camera /dev/video%d en %dx%d" % (device, obtenue[0], obtenue[1]))
     poser_focus(cap, device, args.focus)
-    regler_exposition(cap, device)
+    exposer_plateau(cap, device)
     camera = Camera(device)
     _reglages["pose"], _reglages["gain"] = camera.lire()
     print("Pose %d (sur %d-%d), gain %d (sur %d-%d)"
