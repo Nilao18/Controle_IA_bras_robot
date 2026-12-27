@@ -1131,7 +1131,7 @@ def poser_seuils(flux, fond, n=6, marge=1.5):
         seg.SEUIL_AB = int(max(6, min(80, marge * max(dabs))))
 
 
-def main():
+def lire_options():
     p = argparse.ArgumentParser()
     p.add_argument("--modele", default=os.path.expanduser("~/trieur.onnx"))
     p.add_argument("--config", default=os.path.expanduser("~/config_trieur.json"))
@@ -1160,383 +1160,466 @@ def main():
                         "devient alors le seul retour")
     p.add_argument("--fenetre", action="store_true",
                    help="avec --hdmi : fenetre plutot que plein ecran")
-    args = p.parse_args()
+    return p.parse_args()
 
-    if args.carte_mm:
-        try:
-            a, b = (float(v) for v in args.carte_mm.lower().split("x"))
-            globals()["CARTE_MM"] = tuple(sorted((a, b)))
-            print("Carte attendue : %.0f x %.0f mm" % CARTE_MM)
-        except ValueError:
-            print("--carte-mm attend deux nombres, par exemple 63x88")
+
+class Trieur:
+    """Le trieur en service : une camera, un reseau, deux affichages.
+
+    `demarrer` prepare tout, `tourner` fait la boucle. Chaque tour enchaine :
+    prendre_fond (si demande), appliquer_commandes, analyser, regler_seul
+    (si AUTO), etiqueter, montrer.
+    """
+
+    def __init__(self, args):
+        self.args = args
+        self.clf = self.camera = self.flux = self.lecteur = None
+        self.seuils_auto = False        # seuils calcules sur le bruit
+        self.memoire = self.reglage_auto = None
+        self.fond = None
+        self.fenetre_ouverte = False
+        self.hauteur_barre = 0
+        self.deja_vue, self.deja_montre = None, None
+        self.instants = []              # dates des dernieres images traitees
+
+    # -------------------------------------------------------- preparation
+
+    def demarrer(self):
+        """Rend 0 si tout est pret, sinon le code de sortie."""
+        args = self.args
+        if args.carte_mm:
+            try:
+                a, b = (float(v) for v in args.carte_mm.lower().split("x"))
+                globals()["CARTE_MM"] = tuple(sorted((a, b)))
+                print("Carte attendue : %.0f x %.0f mm" % CARTE_MM)
+            except ValueError:
+                print("--carte-mm attend deux nombres, par exemple 63x88")
+                return 1
+
+        for chemin in (args.modele, args.config):
+            if not os.path.isfile(chemin):
+                print("Introuvable : %s" % chemin)
+                return 1
+
+        code = self.charger_reseau()
+        if code:
+            return code
+        self.choisir_seuils()
+        self.ouvrir_camera()
+        return self.ouvrir_affichages()
+
+    def charger_reseau(self):
+        args = self.args
+        print("Chargement du reseau...")
+        clf = Classifieur(args.modele, args.config, args.numero)
+        demande = args.groupe.split(",") if args.groupe is not None \
+            else GROUPE_DEFAUT
+        clf.groupe = {d.strip() for d in demande if d.strip()}
+        inconnues = clf.groupe - set(clf.familles)
+        if inconnues:
+            print("Familles inconnues dans le groupe : %s"
+                  % ", ".join(sorted(inconnues)))
             return 1
+        seg.regler_echelle(clf.mm_par_px)
+        print("  %d familles, entree %dx%d" % (len(clf.familles),
+                                               clf.definition, clf.definition))
+        print("  seuil %.2f sur %s" % (
+            clf.seuil_groupe,
+            ", ".join(libelle(d) for d in sorted(clf.groupe)) or "(aucune)"))
+        self.clf = clf
+        self.memoire = Memoire(clf)
+        return 0
 
-    for chemin in (args.modele, args.config):
-        if not os.path.isfile(chemin):
-            print("Introuvable : %s" % chemin)
-            return 1
+    def choisir_seuils(self):
+        args = self.args
+        # Les seuils decoupent les vignettes : ils doivent etre ceux de la
+        # collecte, sans quoi le reseau voit des cadrages inconnus de lui.
+        auto = bool(args.seuils_auto)
+        if args.lum is not None or args.coul is not None:
+            if args.lum is not None:
+                seg.SEUIL_L = args.lum
+            if args.coul is not None:
+                seg.SEUIL_AB = args.coul
+            auto = False
+            print("Seuils imposes : lum %d, coul %d" % (seg.SEUIL_L, seg.SEUIL_AB))
+        elif not auto:
+            repris = seuils_de_la_collecte(args.dataset)
+            if repris:
+                seg.SEUIL_L, seg.SEUIL_AB = repris
+                print("Seuils repris de la collecte : lum %d, coul %d"
+                      % (seg.SEUIL_L, seg.SEUIL_AB))
+            else:
+                auto = True
+                print("Seuils de la collecte introuvables : calcul automatique.")
+        self.seuils_auto = auto
 
-    print("Chargement du reseau...")
-    clf = Classifieur(args.modele, args.config, args.numero)
-    demande = args.groupe.split(",") if args.groupe is not None \
-        else GROUPE_DEFAUT
-    clf.groupe = {d.strip() for d in demande if d.strip()}
-    inconnues = clf.groupe - set(clf.familles)
-    if inconnues:
-        print("Familles inconnues dans le groupe : %s"
-              % ", ".join(sorted(inconnues)))
-        return 1
-    seg.regler_echelle(clf.mm_par_px)
-    print("  %d familles, entree %dx%d" % (len(clf.familles),
-                                           clf.definition, clf.definition))
-    print("  seuil %.2f sur %s" % (
-        clf.seuil_groupe,
-        ", ".join(libelle(d) for d in sorted(clf.groupe)) or "(aucune)"))
-
-    # Les seuils decoupent les vignettes : ils doivent etre ceux de la
-    # collecte, sans quoi le reseau voit des cadrages inconnus de lui.
-    auto = bool(args.seuils_auto)
-    if args.lum is not None or args.coul is not None:
-        if args.lum is not None:
-            seg.SEUIL_L = args.lum
-        if args.coul is not None:
-            seg.SEUIL_AB = args.coul
-        auto = False
-        print("Seuils imposes : lum %d, coul %d" % (seg.SEUIL_L, seg.SEUIL_AB))
-    elif not auto:
-        repris = seuils_de_la_collecte(args.dataset)
-        if repris:
-            seg.SEUIL_L, seg.SEUIL_AB = repris
-            print("Seuils repris de la collecte : lum %d, coul %d"
-                  % (seg.SEUIL_L, seg.SEUIL_AB))
+    def ouvrir_camera(self):
+        args = self.args
+        device = args.device if args.device >= 0 else trouver_device()
+        cap, obtenue = ouvrir(device, *DEFINITION)
+        print("Camera /dev/video%d en %dx%d" % (device, obtenue[0], obtenue[1]))
+        poser_focus(cap, device, args.focus)
+        exposer_plateau(cap, device)
+        camera = Camera(device)
+        _reglages["pose"], _reglages["gain"] = camera.lire()
+        print("Pose %d (sur %d-%d), gain %d (sur %d-%d)"
+              % (_reglages["pose"], camera.bornes_pose[0], camera.bornes_pose[1],
+                 _reglages["gain"], camera.bornes_gain[0], camera.bornes_gain[1]))
+        lecteur = LectureCartes(self.clf.mm_par_px)
+        if lecteur.actif:
+            print("Lecture des cartes : %d noms connus" % len(lecteur.noms))
         else:
-            auto = True
-            print("Seuils de la collecte introuvables : calcul automatique.")
+            print("Lecture des cartes indisponible (pytesseract absent) :")
+            print("   sudo apt install -y tesseract-ocr")
+            print("   python3 -m pip install pytesseract")
 
-    device = args.device if args.device >= 0 else trouver_device()
-    cap, obtenue = ouvrir(device, *DEFINITION)
-    print("Camera /dev/video%d en %dx%d" % (device, obtenue[0], obtenue[1]))
-    poser_focus(cap, device, args.focus)
-    exposer_plateau(cap, device)
-    camera = Camera(device)
-    _reglages["pose"], _reglages["gain"] = camera.lire()
-    print("Pose %d (sur %d-%d), gain %d (sur %d-%d)"
-          % (_reglages["pose"], camera.bornes_pose[0], camera.bornes_pose[1],
-             _reglages["gain"], camera.bornes_gain[0], camera.bornes_gain[1]))
-    lecteur = LectureCartes(clf.mm_par_px)
-    if lecteur.actif:
-        print("Lecture des cartes : %d noms connus" % len(lecteur.noms))
-    else:
-        print("Lecture des cartes indisponible (pytesseract absent) :")
-        print("   sudo apt install -y tesseract-ocr")
-        print("   python3 -m pip install pytesseract")
+        self.camera, self.lecteur = camera, lecteur
+        self.reglage_auto = Auto(camera.bornes_pose, camera.bornes_gain)
+        self.flux = Flux(cap)
+        self.flux.attendre(8)
 
-    flux = Flux(cap)
-    flux.attendre(8)
+    def ouvrir_affichages(self):
+        args = self.args
+        if args.sans_serveur and not args.hdmi:
+            print("Ni page web ni ecran : il n'y aurait aucun retour.")
+            print("Ajoute --hdmi, ou retire --sans-serveur.")
+            return 2
 
-    if args.sans_serveur and not args.hdmi:
-        print("Ni page web ni ecran : il n'y aurait aucun retour.")
-        print("Ajoute --hdmi, ou retire --sans-serveur.")
-        return 2
-
-    if args.sans_serveur:
-        print("Page web desactivee.")
-    else:
-        serveur = ThreadingHTTPServer(("0.0.0.0", args.port), Page)
-        threading.Thread(target=serveur.serve_forever, daemon=True).start()
-        print("Retour : http://<carte>:%d" % args.port)
-    if args.hdmi:
-        print("Affichage sur l'ecran de la carte. Touches :")
-        print("   q ou Echap : quitter      f : reprendre le fond")
-        print("   + / -      : pose         g / b : gain")
-        print("   l / m      : seuil lum    c / v : seuil couleur")
-        print("   a          : reglage automatique, en marche ou coupe")
-        print("   clic dans un cadre : montrer ou cacher sa description")
-    print()
-    print("DEGAGE LE PLATEAU : le fond est pris dans %.0f secondes."
-          % ATTENTE_FOND)
-    fenetre_ouverte = [False]
-    fin, affiche = time.time() + ATTENTE_FOND, None
-    while time.time() < fin and not _demande_fond[0] and not _arret[0]:
-        reste = int(fin - time.time()) + 1
-        if reste != affiche:
-            ok, img = flux.read()
-            if ok:
-                affiche = reste
-                _etat[0] = "fond dans %d s - plateau vide" % reste
-                vue = annoter(img, [], 0, 0, _etat[0])
-                consigne_en_grand(vue, "DEGAGE LE PLATEAU",
-                                  "photo du fond dans %d s" % reste)
-                publier(vue)
-                if args.hdmi:
-                    vue = vue.copy()
-                    # La fenetre ne s'ouvrait qu'une fois le fond pris :
-                    # lance par l'icone, rien ne disait de degager.
-                    dessiner_boutons(vue)
-                    if not fenetre_ouverte[0]:
-                        ouvrir_fenetre(vue.shape[:2], not args.fenetre)
-                        fenetre_ouverte[0] = True
-                    cv2.imshow(TITRE, vue)
-        if args.hdmi and fenetre_ouverte[0]:
-            if cv2.waitKey(30) & 0xFF in (ord("q"), 27):
-                _arret[0] = True
+        if args.sans_serveur:
+            print("Page web desactivee.")
         else:
-            time.sleep(0.05)
+            serveur = ThreadingHTTPServer(("0.0.0.0", args.port), Page)
+            threading.Thread(target=serveur.serve_forever, daemon=True).start()
+            print("Retour : http://<carte>:%d" % args.port)
+        if args.hdmi:
+            print("Affichage sur l'ecran de la carte. Touches :")
+            print("   q ou Echap : quitter      f : reprendre le fond")
+            print("   + / -      : pose         g / b : gain")
+            print("   l / m      : seuil lum    c / v : seuil couleur")
+            print("   a          : reglage automatique, en marche ou coupe")
+            print("   clic dans un cadre : montrer ou cacher sa description")
+        return 0
 
-    hauteur_barre = [0]
-    memoire = Memoire(clf)
-    reglage_auto = Auto(camera.bornes_pose, camera.bornes_gain)
-    deja_vue, deja_montre = None, None
-    instants = []                   # dates des dernieres images traitees
-    fond = None
-    try:
-        while not _arret[0]:
-            if fond is None or _demande_fond[0]:
-                _demande_fond[0] = False
-                if _auto[0]:
-                    # Le plateau est vide : c'est le moment de regler la
-                    # lumiere, avant de le photographier.
-                    reglage_auto.raz()
-                    _etat[0] = "auto : reglage de la lumiere"
-                    for _ in range(20):
-                        ok, img = flux.attendre(3, delai=1.5)
-                        if not ok or _arret[0]:
-                            break
-                        voulu = reglage_auto.avant_fond(
-                            img, _reglages["pose"], _reglages["gain"],
-                            time.time())
-                        if not voulu:
-                            break
-                        _reglages["pose"], _reglages["gain"] = camera.fixer(
-                            voulu.get("pose"), voulu.get("gain"))
-                ok, img = flux.attendre(4)
-                if not ok:
-                    time.sleep(0.1)
-                    continue
-                fond = seg.preparer_fond(img)
-                if auto:
-                    poser_seuils(flux, fond)
-                _etat[0] = ("fond pris, seuils lum %d coul %d%s"
-                            % (seg.SEUIL_L, seg.SEUIL_AB,
-                               "" if auto else " (collecte)"))
-                print("  " + _etat[0])
-                noter_reglages(img, "fond")
+    # ------------------------------------------------------------- ecran
 
-            regle = None
-            while _commandes:
-                quoi, sens = _commandes.pop(0)
-                if quoi == "auto":
-                    _auto[0] = not _auto[0]
-                    reglage_auto.raz()
-                    _etat[0] = ("reglage automatique en marche" if _auto[0]
-                                else "reglage manuel")
-                    regle = "auto " + ("marche" if _auto[0] else "coupe")
-                    continue
-                # Toucher un reglage a la main, c'est vouloir le garder.
-                _auto[0] = False
-                if quoi == "lum":
-                    seg.SEUIL_L = int(max(4, min(200, seg.SEUIL_L + 4 * sens)))
-                    _etat[0] = "seuil lum %d" % seg.SEUIL_L
-                elif quoi == "coul":
-                    seg.SEUIL_AB = int(max(2, min(120, seg.SEUIL_AB + 3 * sens)))
-                    _etat[0] = "seuil coul %d" % seg.SEUIL_AB
-                else:
-                    pose, gain = camera.ajuster(quoi, sens)
-                    _reglages["pose"], _reglages["gain"] = pose, gain
-                    _etat[0] = "pose %d, gain %d" % (pose, gain)
-                    flux.attendre(3, delai=1.5)
-                regle = "%s%s" % (quoi, "+" if sens > 0 else "-")
+    def montrer_hdmi(self, vue):
+        """Affiche dans la fenetre, avec la barre de boutons."""
+        dessiner_boutons(vue)
+        if not self.fenetre_ouverte:
+            ouvrir_fenetre(vue.shape[:2], not self.args.fenetre)
+            self.fenetre_ouverte = True
+        cv2.imshow(TITRE, vue)
 
-            numero_img, img = flux.derniere()
-            if img is None:
+    def montrer(self, img, resultats, ms_seg, ms_ia, alerte):
+        """Annote et affiche. Rend True s'il faut quitter."""
+        vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0],
+                      reserve_haut=self.hauteur_barre)
+        if alerte:
+            bandeau_alerte(vue, alerte)
+        # La page web a ses propres boutons en HTML : si on dessinait les
+        # boutons natifs dans l'image, ils y apparaitraient en double, et
+        # inertes. L'image servie reste donc nue, et seule la copie envoyee
+        # a la fenetre porte la barre.
+        publier(vue)
+        if not self.args.hdmi:
+            return False
+        self.montrer_hdmi(vue if self.args.sans_serveur else vue.copy())
+        self.hauteur_barre = (_boutons[0][1] + _boutons[0][3] + 30
+                              if _boutons else 0)
+        return traiter_touche(cv2.waitKey(1) & 0xFF)
+
+    def compte_a_rebours(self):
+        print()
+        print("DEGAGE LE PLATEAU : le fond est pris dans %.0f secondes."
+              % ATTENTE_FOND)
+        fin, affiche = time.time() + ATTENTE_FOND, None
+        while time.time() < fin and not _demande_fond[0] and not _arret[0]:
+            reste = int(fin - time.time()) + 1
+            if reste != affiche:
+                ok, img = self.flux.read()
+                if ok:
+                    affiche = reste
+                    _etat[0] = "fond dans %d s - plateau vide" % reste
+                    vue = annoter(img, [], 0, 0, _etat[0])
+                    consigne_en_grand(vue, "DEGAGE LE PLATEAU",
+                                      "photo du fond dans %d s" % reste)
+                    publier(vue)
+                    if self.args.hdmi:
+                        # La fenetre ne s'ouvrait qu'une fois le fond pris :
+                        # lance par l'icone, rien ne disait de degager.
+                        self.montrer_hdmi(vue.copy())
+            if self.fenetre_ouverte:
+                if cv2.waitKey(30) & 0xFF in (ord("q"), 27):
+                    _arret[0] = True
+            else:
                 time.sleep(0.05)
-                continue
-            # La camera donne environ quatre images par seconde. Refaire le
-            # travail sur une image deja traitee ne change rien au resultat :
-            # on ne redessine que si l'affichage a change (bouton survole,
-            # description ouverte, carte lue).
-            montre = (_auto[0], _etat[0], _dernier_clic[0], _survol[0], sorted(_bascule),
-                      [e[1] for e in lecteur.memoire], seg.SEUIL_L,
-                      seg.SEUIL_AB, id(fond))
-            if numero_img == deja_vue and montre == deja_montre:
-                if args.hdmi and fenetre_ouverte[0]:
-                    if traiter_touche(cv2.waitKey(15) & 0xFF):
-                        break
-                else:
-                    time.sleep(0.01)
-                continue
-            if numero_img != deja_vue:
-                instants = instants[-9:] + [time.time()]
-                if len(instants) > 2:
-                    _reglages["cadence"] = ((len(instants) - 1)
-                                            / max(1e-3, instants[-1] - instants[0]))
-            deja_vue, deja_montre = numero_img, montre
-            if regle:
-                noter_reglages(img, regle)
 
-            # Part de pixels satures : le seul chiffre qui dise si l'image
-            # est brulee. Mesure sur une vignette, l'image pleine coute cher.
-            petite = img[::8, ::8]
-            _reglages["brules"] = float(100.0 * np.mean(petite.max(axis=2) >= 254))
+    # -------------------------------------------------------- un tour
 
-            t0 = time.time()
-            toutes = seg.pieces(img, fond)
-
-            # Les cartes d'abord : tout ce qui tombe dans l'une d'elles est
-            # imprime dessus, donc jamais un composant pose sur le plateau.
-            # Le logo WE, en particulier, ressort volontiers comme une
-            # piece a part entiere.
-            emprises = []
-            for q in toutes:
-                if q.motif.startswith("trop grosse"):
-                    d = getattr(q, "dims", None)
-                    c = getattr(q, "centre", None)
-                    if d and c:
-                        emprises.append(cv2.boxPoints((c, d, float(q.angle))))
-
-            def dans_une_carte(piece):
-                c = getattr(piece, "centre", None)
-                if not c:
-                    x, y, l, h = piece.boite
-                    c = (x + l / 2.0, y + h / 2.0)
-                for poly in emprises:
-                    if cv2.pointPolygonTest(np.float32(poly),
-                                            (float(c[0]), float(c[1])),
-                                            False) >= 0:
-                        return True
-                return False
-
-            trouvees, cartes, masquees = [], [], 0
-            for q in toutes:
-                if q.valide:
-                    if dans_une_carte(q):
-                        masquees += 1
-                        continue
-                    trouvees.append(q)
-                elif q.motif.startswith("trop grosse"):
-                    # Candidate carte : trop grande pour un composant, ce
-                    # qui est precisement ce qu'on attend d'une carte.
-                    ok, petit, grand, part = mesure_carte(
-                        img, q, clf.mm_par_px)
-                    cartes.append((q, ok, petit, grand, part))
-            _reglages["masquees"] = masquees
-            ms_seg = int(1000 * (time.time() - t0))
-
-            t1 = time.time()
-            probas = memoire.classer(img, trouvees)
-            ms_ia = int(1000 * (time.time() - t1))
-
-            resultats = []
-            zones = []
-
-            def avec_description(boite, titre, couleur, detail, serie,
-                                 defaut=True):
-                """Ajoute un cadre, sa description, et le rend cliquable.
-
-                `defaut` dit si la description se montre d'elle-meme : vrai
-                pour une carte, faux pour un composant physique, qu'elle
-                recouvrirait au milieu du plateau.
-                """
-                zones.append((boite, serie, defaut))
-                texte = ""
-                if serie and defaut != (serie in _bascule):
-                    # Trois familles portent le nom imprime et non la
-                    # serie du catalogue (MagI3C-FDSM, WR-CIRCM, WR-DC).
-                    texte = lecteur.description(
-                        lecteur.alias.get(serie, serie))
-                resultats.append((boite, titre, couleur, detail, texte))
-
-            alerte = None
-            if _auto[0]:
-                voulu = reglage_auto.pas(img, fond, [q.boite for q in toutes],
-                                         _reglages["pose"], _reglages["gain"],
-                                         time.time())
-                alerte = reglage_auto.alerte()
-                if "lum" in voulu:
-                    seg.SEUIL_L, seg.SEUIL_AB = voulu["lum"], voulu["coul"]
-                if "pose" in voulu or "gain" in voulu:
-                    _reglages["pose"], _reglages["gain"] = camera.fixer(
-                        voulu.get("pose"), voulu.get("gain"))
-                    flux.attendre(3, delai=1.5)
-                if voulu:
-                    _etat[0] = "auto : " + ", ".join(
-                        "%s %d" % kv for kv in voulu.items())
-                    noter_reglages(img, "auto " + "+".join(voulu))
-
-            for q, proba in zip(trouvees, probas):
-                x, y, l, h = q.boite
-                grand_mm = max(l, h) * clf.mm_par_px
-                texte, couleur, detail, serie = clf.juger(proba, grand_mm)
-                avec_description(q.boite, texte, couleur, detail, serie,
-                                 defaut=False)
-
-            for q, ok, petit, grand, part in cartes:
-                if not ok:
-                    resultats.append((q.boite, "trop grand", ROUGE,
-                                      "%.0f x %.0f mm, %.0f%% de rouge"
-                                      % (petit, grand, 100 * part)))
-                    continue
-                nom, texte, score, famille = lecteur.lire(img, q)
-                if nom:
-                    avec_description(q.boite, nom, BLEU,
-                                     "carte Wurth, lecture sure a %.0f%%"
-                                     % (100 * score), nom)
-                elif famille:
-                    # Deux series se disputent la lecture : on annonce ce
-                    # qu'elles ont en commun plutot que d'en choisir une.
-                    resultats.append((q.boite, famille + "...", ORANGE,
-                                      "famille probable, serie incertaine",
-                                      ""))
-                elif score < 0:
-                    resultats.append((q.boite, "CARTE", BLEU, "lecture..."))
-                elif texte:
-                    # Lu, mais aucun nom du catalogue n'est assez proche :
-                    # on montre ce qui a ete lu plutot qu'un nom invente.
-                    resultats.append((q.boite, "CARTE", ORANGE,
-                                      "lu : %s (non reconnu)" % texte))
-                else:
-                    resultats.append((q.boite, "CARTE", BLEU,
-                                      "%.0f x %.0f mm, nom illisible"
-                                      % (petit, grand)))
-
-            # La page web a ses propres boutons en HTML : si on dessinait
-            # les boutons natifs dans l'image, ils y apparaitraient en
-            # double, et inertes. L'image servie reste donc nue, et seule
-            # la copie envoyee a la fenetre porte la barre.
-            # Publie les cadres pour le clic : il arrive entre deux
-            # images, donc il lui faut ceux de l'image qui est a l'ecran.
-            _zones[:] = zones
-
-            vue = annoter(img, resultats, ms_seg, ms_ia, _etat[0],
-                          reserve_haut=hauteur_barre[0])
-            if alerte:
-                bandeau_alerte(vue, alerte)
-            publier(vue)
-
-            if args.hdmi:
-                if not args.sans_serveur:       # la page garde l'image nue
-                    vue = vue.copy()
-                dessiner_boutons(vue)
-                hauteur_barre[0] = (_boutons[0][1] + _boutons[0][3] + 30
-                                    if _boutons else 0)
-                if not fenetre_ouverte[0]:
-                    ouvrir_fenetre(vue.shape[:2], not args.fenetre)
-                    fenetre_ouverte[0] = True
-                cv2.imshow(TITRE, vue)
-                if traiter_touche(cv2.waitKey(1) & 0xFF):
+    def prendre_fond(self):
+        """Photographie le plateau vide, reference de toute la suite."""
+        _demande_fond[0] = False
+        if _auto[0]:
+            # Le plateau est vide : c'est le moment de regler la
+            # lumiere, avant de le photographier.
+            self.reglage_auto.raz()
+            _etat[0] = "auto : reglage de la lumiere"
+            for _ in range(20):
+                ok, img = self.flux.attendre(3, delai=1.5)
+                if not ok or _arret[0]:
                     break
+                voulu = self.reglage_auto.avant_fond(
+                    img, _reglages["pose"], _reglages["gain"],
+                    time.time())
+                if not voulu:
+                    break
+                _reglages["pose"], _reglages["gain"] = self.camera.fixer(
+                    voulu.get("pose"), voulu.get("gain"))
+        ok, img = self.flux.attendre(4)
+        if not ok:
+            time.sleep(0.1)
+            return
+        self.fond = seg.preparer_fond(img)
+        if self.seuils_auto:
+            poser_seuils(self.flux, self.fond)
+        _etat[0] = ("fond pris, seuils lum %d coul %d%s"
+                    % (seg.SEUIL_L, seg.SEUIL_AB,
+                       "" if self.seuils_auto else " (collecte)"))
+        print("  " + _etat[0])
+        noter_reglages(img, "fond")
 
-            if _arret[0]:
-                print("\nArret demande depuis la page.")
-                break
-    except KeyboardInterrupt:
-        print("\nArret.")
-    finally:
-        flux.arreter()
-        flux.release()
-        if fenetre_ouverte[0]:
-            cv2.destroyAllWindows()
-            cv2.waitKey(1)
+    def appliquer_commandes(self):
+        """Boutons et touches en attente. Rend le dernier, pour le journal."""
+        regle = None
+        while _commandes:
+            quoi, sens = _commandes.pop(0)
+            if quoi == "auto":
+                _auto[0] = not _auto[0]
+                self.reglage_auto.raz()
+                _etat[0] = ("reglage automatique en marche" if _auto[0]
+                            else "reglage manuel")
+                regle = "auto " + ("marche" if _auto[0] else "coupe")
+                continue
+            # Toucher un reglage a la main, c'est vouloir le garder.
+            _auto[0] = False
+            if quoi == "lum":
+                seg.SEUIL_L = int(max(4, min(200, seg.SEUIL_L + 4 * sens)))
+                _etat[0] = "seuil lum %d" % seg.SEUIL_L
+            elif quoi == "coul":
+                seg.SEUIL_AB = int(max(2, min(120, seg.SEUIL_AB + 3 * sens)))
+                _etat[0] = "seuil coul %d" % seg.SEUIL_AB
+            else:
+                pose, gain = self.camera.ajuster(quoi, sens)
+                _reglages["pose"], _reglages["gain"] = pose, gain
+                _etat[0] = "pose %d, gain %d" % (pose, gain)
+                self.flux.attendre(3, delai=1.5)
+            regle = "%s%s" % (quoi, "+" if sens > 0 else "-")
+        return regle
+
+    def rien_de_neuf(self, numero_img):
+        """Vrai si l'image et l'affichage sont ceux du tour precedent."""
+        # La camera donne environ quatre images par seconde. Refaire le
+        # travail sur une image deja traitee ne change rien au resultat :
+        # on ne redessine que si l'affichage a change (bouton survole,
+        # description ouverte, carte lue).
+        montre = (_auto[0], _etat[0], _dernier_clic[0], _survol[0],
+                  sorted(_bascule),
+                  [e[1] for e in self.lecteur.memoire], seg.SEUIL_L,
+                  seg.SEUIL_AB, id(self.fond))
+        if numero_img == self.deja_vue and montre == self.deja_montre:
+            return True
+        if numero_img != self.deja_vue:
+            self.instants = self.instants[-9:] + [time.time()]
+            if len(self.instants) > 2:
+                _reglages["cadence"] = ((len(self.instants) - 1)
+                                        / max(1e-3, self.instants[-1] - self.instants[0]))
+        self.deja_vue, self.deja_montre = numero_img, montre
+        return False
+
+    def analyser(self, img):
+        """Decoupe l'image. Rend (toutes les formes, composants, cartes)."""
+        toutes = seg.pieces(img, self.fond)
+
+        # Les cartes d'abord : tout ce qui tombe dans l'une d'elles est
+        # imprime dessus, donc jamais un composant pose sur le plateau.
+        # Le logo WE, en particulier, ressort volontiers comme une
+        # piece a part entiere.
+        emprises = []
+        for q in toutes:
+            if q.motif.startswith("trop grosse"):
+                d = getattr(q, "dims", None)
+                c = getattr(q, "centre", None)
+                if d and c:
+                    emprises.append(cv2.boxPoints((c, d, float(q.angle))))
+
+        def dans_une_carte(piece):
+            c = getattr(piece, "centre", None)
+            if not c:
+                x, y, l, h = piece.boite
+                c = (x + l / 2.0, y + h / 2.0)
+            for poly in emprises:
+                if cv2.pointPolygonTest(np.float32(poly),
+                                        (float(c[0]), float(c[1])),
+                                        False) >= 0:
+                    return True
+            return False
+
+        trouvees, cartes, masquees = [], [], 0
+        for q in toutes:
+            if q.valide:
+                if dans_une_carte(q):
+                    masquees += 1
+                    continue
+                trouvees.append(q)
+            elif q.motif.startswith("trop grosse"):
+                # Candidate carte : trop grande pour un composant, ce
+                # qui est precisement ce qu'on attend d'une carte.
+                ok, petit, grand, part = mesure_carte(
+                    img, q, self.clf.mm_par_px)
+                cartes.append((q, ok, petit, grand, part))
+        _reglages["masquees"] = masquees
+        return toutes, trouvees, cartes
+
+    def regler_seul(self, img, toutes):
+        """Mode AUTO. Rend l'alerte a afficher, ou None."""
+        voulu = self.reglage_auto.pas(img, self.fond, [q.boite for q in toutes],
+                                 _reglages["pose"], _reglages["gain"],
+                                 time.time())
+        alerte = self.reglage_auto.alerte()
+        if "lum" in voulu:
+            seg.SEUIL_L, seg.SEUIL_AB = voulu["lum"], voulu["coul"]
+        if "pose" in voulu or "gain" in voulu:
+            _reglages["pose"], _reglages["gain"] = self.camera.fixer(
+                voulu.get("pose"), voulu.get("gain"))
+            self.flux.attendre(3, delai=1.5)
+        if voulu:
+            _etat[0] = "auto : " + ", ".join(
+                "%s %d" % kv for kv in voulu.items())
+            noter_reglages(img, "auto " + "+".join(voulu))
+        return alerte
+
+    def etiqueter(self, img, trouvees, probas, cartes):
+        """Les cadres a dessiner. Met aussi a jour les zones cliquables."""
+        resultats = []
+        zones = []
+
+        def avec_description(boite, titre, couleur, detail, serie,
+                             defaut=True):
+            """Ajoute un cadre, sa description, et le rend cliquable.
+
+            `defaut` dit si la description se montre d'elle-meme : vrai
+            pour une carte, faux pour un composant physique, qu'elle
+            recouvrirait au milieu du plateau.
+            """
+            zones.append((boite, serie, defaut))
+            texte = ""
+            if serie and defaut != (serie in _bascule):
+                # Trois familles portent le nom imprime et non la
+                # serie du catalogue (MagI3C-FDSM, WR-CIRCM, WR-DC).
+                texte = self.lecteur.description(
+                    self.lecteur.alias.get(serie, serie))
+            resultats.append((boite, titre, couleur, detail, texte))
+
+        for q, proba in zip(trouvees, probas):
+            x, y, l, h = q.boite
+            grand_mm = max(l, h) * self.clf.mm_par_px
+            texte, couleur, detail, serie = self.clf.juger(proba, grand_mm)
+            avec_description(q.boite, texte, couleur, detail, serie,
+                             defaut=False)
+
+        for q, ok, petit, grand, part in cartes:
+            if not ok:
+                resultats.append((q.boite, "trop grand", ROUGE,
+                                  "%.0f x %.0f mm, %.0f%% de rouge"
+                                  % (petit, grand, 100 * part)))
+                continue
+            nom, texte, score, famille = self.lecteur.lire(img, q)
+            if nom:
+                avec_description(q.boite, nom, BLEU,
+                                 "carte Wurth, lecture sure a %.0f%%"
+                                 % (100 * score), nom)
+            elif famille:
+                # Deux series se disputent la lecture : on annonce ce
+                # qu'elles ont en commun plutot que d'en choisir une.
+                resultats.append((q.boite, famille + "...", ORANGE,
+                                  "famille probable, serie incertaine",
+                                  ""))
+            elif score < 0:
+                resultats.append((q.boite, "CARTE", BLEU, "lecture..."))
+            elif texte:
+                # Lu, mais aucun nom du catalogue n'est assez proche :
+                # on montre ce qui a ete lu plutot qu'un nom invente.
+                resultats.append((q.boite, "CARTE", ORANGE,
+                                  "lu : %s (non reconnu)" % texte))
+            else:
+                resultats.append((q.boite, "CARTE", BLEU,
+                                  "%.0f x %.0f mm, nom illisible"
+                                  % (petit, grand)))
+
+        # Le clic arrive entre deux images : il lui faut les cadres de celle
+        # qui est a l'ecran.
+        _zones[:] = zones
+        return resultats
+
+    def tour(self):
+        """Un tour de boucle. Rend True s'il faut quitter."""
+        if self.fond is None or _demande_fond[0]:
+            self.prendre_fond()
+            if self.fond is None:
+                return False                    # pas d'image : on reessaie
+        regle = self.appliquer_commandes()
+
+        numero_img, img = self.flux.derniere()
+        if img is None:
+            time.sleep(0.05)
+            return False
+        if self.rien_de_neuf(numero_img):
+            if self.fenetre_ouverte:
+                return traiter_touche(cv2.waitKey(15) & 0xFF)
+            time.sleep(0.01)
+            return False
+        if regle:
+            noter_reglages(img, regle)
+
+        # Part de pixels satures : le seul chiffre qui dise si l'image
+        # est brulee. Mesure sur une vignette, l'image pleine coute cher.
+        petite = img[::8, ::8]
+        _reglages["brules"] = float(100.0 * np.mean(petite.max(axis=2) >= 254))
+
+        t0 = time.time()
+        toutes, trouvees, cartes = self.analyser(img)
+        t1 = time.time()
+        probas = self.memoire.classer(img, trouvees)
+        t2 = time.time()
+        alerte = self.regler_seul(img, toutes) if _auto[0] else None
+        resultats = self.etiqueter(img, trouvees, probas, cartes)
+        return self.montrer(img, resultats, int(1000 * (t1 - t0)),
+                            int(1000 * (t2 - t1)), alerte)
+
+    def tourner(self):
+        try:
+            self.compte_a_rebours()
+            while not _arret[0]:
+                if self.tour():
+                    break
+                if _arret[0]:
+                    print("\nArret demande depuis la page.")
+        except KeyboardInterrupt:
+            print("\nArret.")
+        finally:
+            self.flux.arreter()
+            self.flux.release()
+            if self.fenetre_ouverte:
+                cv2.destroyAllWindows()
+                cv2.waitKey(1)
+
+
+def main():
+    trieur = Trieur(lire_options())
+    code = trieur.demarrer()
+    if code:
+        return code
+    trieur.tourner()
     return 0
 
 
