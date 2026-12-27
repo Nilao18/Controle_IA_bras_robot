@@ -769,7 +769,7 @@ body{display:flex;flex-direction:column}
 gap:6px;align-items:center;flex-wrap:wrap;
 border-bottom:1px solid #000}
 #v{flex:1 1 auto;min-height:0;min-width:0;object-fit:contain;
-align-self:center;max-width:100%}
+align-self:center;max-width:100%;cursor:pointer}
 button{padding:7px 12px;font-size:15px;border:0;border-radius:5px;
 background:#333;color:#eee;cursor:pointer}
 button:hover{background:#444}
@@ -800,7 +800,19 @@ QUITTER</button>
 const v=document.getElementById('v'),e=document.getElementById('e');
 function go(u){fetch(u).then(r=>r.text()).then(t=>{e.textContent=t;});}
 function t(){v.src='/image?'+Date.now();}
-v.onload=t; v.onerror=()=>setTimeout(t,400); t();
+// Taille gardee ici : pendant qu'une image se recharge, c'est-a-dire presque
+// tout le temps, naturalWidth vaut 0.
+let L=0,H=0;
+v.onload=()=>{L=v.naturalWidth;H=v.naturalHeight;t();}; v.onerror=()=>setTimeout(t,400); t();
+// L'image est reduite et centree dans son cadre : on ramene le clic aux
+// pixels d'origine, en ignorant les bandes vides autour.
+v.addEventListener('click',ev=>{
+ const r=v.getBoundingClientRect();
+ if(!L||!H)return;
+ const k=Math.min(r.width/L,r.height/H);
+ const x=Math.round((ev.clientX-r.left-(r.width-L*k)/2)/k);
+ const y=Math.round((ev.clientY-r.top-(r.height-H*k)/2)/k);
+ if(x>=0&&y>=0&&x<L&&y<H)go('/clic?x='+x+'&y='+y);});
 document.addEventListener('keydown',ev=>{
  if(ev.key==='ArrowUp')go('/reglage?quoi=pose&sens=1');
  if(ev.key==='ArrowDown')go('/reglage?quoi=pose&sens=-1');
@@ -869,6 +881,15 @@ class Page(BaseHTTPRequestHandler):
             # fils qui ecrivent les memes controles V4L2 se marchent dessus.
             _commandes.append((quoi, 1 if sens > 0 else -1))
             return self._texte("%s %s" % (quoi, "+" if sens > 0 else "-"))
+        if self.path.startswith("/clic"):
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                x, y = int(q["x"][0]), int(q["y"][0])
+            except (KeyError, ValueError):
+                return self._texte("clic illisible")
+            return self._texte(basculer_description(x, y)
+                               or "aucun composant a cet endroit")
         if self.path.startswith("/image"):
             img = self.jpeg(self.client_address[0])
             if img is None:
@@ -914,6 +935,22 @@ def seuils_de_la_collecte(racine):
     return int(lum), int(coul)
 
 
+def basculer_description(x, y):
+    """Montre ou cache la description du cadre situe en (x, y), en pixels
+    de l'image. Rend un message, ou None hors de tout cadre. Sert au clic
+    sur l'ecran HDMI comme a celui de la page web."""
+    for (bx, by, bl, bh), serie, defaut in list(_zones):
+        if serie and bx <= x < bx + bl and by <= y < by + bh:
+            if serie in _bascule:
+                _bascule.discard(serie)
+            else:
+                _bascule.add(serie)
+            return "description %s : %s" % (
+                serie, "montree" if defaut != (serie in _bascule)
+                else "masquee")
+    return None
+
+
 def souris(evenement, x, y, drapeaux, param):
     """Clic sur un bouton de l'affichage natif.
 
@@ -957,16 +994,10 @@ def souris(evenement, x, y, drapeaux, param):
         # Hors bouton : un clic dans un cadre montre ou cache sa
         # description. On essaie les deux reperes, comme pour les boutons.
         for xi, yi in essais:
-            for (bx, by, bl, bh), serie, defaut in _zones:
-                if serie and bx <= xi < bx + bl and by <= yi < by + bh:
-                    if serie in _bascule:
-                        _bascule.discard(serie)
-                    else:
-                        _bascule.add(serie)
-                    montree = defaut != (serie in _bascule)
-                    _dernier_clic[0] = "description %s : %s" % (
-                        serie, "montree" if montree else "masquee")
-                    return
+            message = basculer_description(xi, yi)
+            if message:
+                _dernier_clic[0] = message
+                return
         return
 
     if action == "fond":
